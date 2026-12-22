@@ -1,0 +1,95 @@
+name: LODE Zero-Token URL Proposal to Branch & PR
+
+on:
+  issues:
+    types: [opened]
+
+permissions:
+  contents: write
+  pull-requests: write
+  issues: write
+
+jobs:
+  convert-url-proposal-to-pr:
+    if: contains(github.event.issue.labels.*.name, 'lode-proposal')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install LODE
+        run: pip install -e .
+
+      - name: Extract Validated YAML, Create Branch & Open Conditional PR
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          ISSUE_NUMBER: ${{ github.event.issue.number }}
+          ISSUE_TITLE: ${{ github.event.issue.title }}
+          ISSUE_BODY: ${{ github.event.issue.body }}
+          ISSUE_USER: ${{ github.event.issue.user.login }}
+        run: |
+          python3 - <<'PY'
+          import json, os, re, subprocess
+          from pathlib import Path
+          import yaml
+          from lode.approvals import evaluate_collection_change
+          from lode.linting import LintContext, default_registry
+          from lode.models import RuleCollection
+          from lode.store import DetectionStore
+
+          body = os.environ["ISSUE_BODY"]
+          issue_num = os.environ["ISSUE_NUMBER"]
+          author = os.environ["ISSUE_USER"]
+
+          m = re.search(r"```yaml\s*\n(.*?)```", body, re.DOTALL)
+          if not m:
+              raise SystemExit("No ```yaml block found in proposal issue.")
+
+          proposed_dict = yaml.safe_load(m.group(1))
+          proposed = RuleCollection.model_validate(proposed_dict)
+
+          store = DetectionStore("detections")
+          existing = store.get_collection(proposed.collection_id)
+          ctx = LintContext(
+              approved_taxonomies=store.approved_values(),
+              raw_taxonomies=store.load_taxonomies(),
+              existing_collections=store.list_collections(),
+          )
+          report = default_registry.lint_collection(proposed, ctx)
+          if not report.valid:
+              errs = "\n".join(f"- `{i.rule_code}` ({i.field}): {i.message}" for i in report.issues if i.severity == "error")
+              subprocess.run(["gh", "issue", "comment", issue_num, "--body", f"Pre-CI Linter blocked PR creation:\n{errs}"], check=True)
+              raise SystemExit(1)
+
+          role, reasons, _ = evaluate_collection_change(existing, proposed)
+          label = "approval:manager" if role == "manager" else "approval:peer" if role == "peer" else "approval:auto-merge"
+
+          branch = f"lode/proposal-{issue_num}"
+          subprocess.run(["git", "config", "user.name", "lode-bot"], check=True)
+          subprocess.run(["git", "config", "user.email", "lode-bot@users.noreply.github.com"], check=True)
+          subprocess.run(["git", "checkout", "-b", branch], check=True)
+
+          saved_path = store.save_collection(proposed)
+          subprocess.run(["git", "add", str(saved_path)], check=True)
+          subprocess.run(["git", "commit", "-m", f"LODE proposal #{issue_num} by @{author} ({proposed.collection_id})"], check=True)
+          subprocess.run(["git", "push", "-u", "origin", branch], check=True)
+
+          reason_md = "\n".join(f"- {r}" for r in reasons) or "- Existing rule edit — eligible for direct merge."
+          pr_body = (
+              f"Submitted via LODE Zero-Token URL by @{author} (from #{issue_num}).\n\n"
+              f"**Conditional Approval Gate**: `{label}`\n{reason_md}"
+          )
+          pr_out = subprocess.check_output([
+              "gh", "pr", "create",
+              "--base", "main",
+              "--head", branch,
+              "--title", os.environ["ISSUE_TITLE"],
+              "--body", pr_body,
+          ], text=True).strip()
+
+          subprocess.run(["gh", "issue", "comment", issue_num, "--body", f"Opened Pull Request {pr_out} (`{label}`)."], check=True)
+          subprocess.run(["gh", "issue", "close", issue_num], check=True)
+          PY

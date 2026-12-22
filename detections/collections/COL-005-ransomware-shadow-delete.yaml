@@ -1,0 +1,56 @@
+collection_id: "COL-005"
+title: "Volume Shadow Copy Deletion & Recovery Inhibition"
+description: "Detects execution of vssadmin, wbadmin, bcdedit, or WMI Win32_ShadowCopy deletion routines commonly run immediately prior to ransomware encryption."
+analyst_instructions: |
+  1. Treat as an active pre-ransomware indicator and escalate immediately if not tied to a documented backup agent maintenance window.
+  2. Check for sibling processes launched by the same parent PID or user account across neighboring SMB hosts.
+  3. Trigger immediate host network containment via EDR if unauthorized.
+cron_pattern: "*/10 * * * *"
+start_time: "-15m"
+end_time: "now"
+category: "Impact (TA0040)"
+techniques:
+  - "T1490 - Inhibit System Recovery"
+  - "T1486 - Data Encrypted for Impact"
+priority: "Critical"
+extensions:
+  owner_team: "Ransomware Defense Working Group"
+rules:
+  - rule_id: "7d5e9a23-2f84-4b76-9c15-0e63b8d1f501"
+    suffix: "VSSAdmin Delete Shadows [Sigma]"
+    rule_type: "Sigma"
+    data_source: "Microsoft Defender for Endpoint"
+    result_mode: "alert"
+    priority_override: null
+    released: true
+    has_run_active: true
+    query: |
+      title: Shadow Copies Deleted Using Operating Systems Utilities
+      logsource:
+        category: process_creation
+        product: windows
+      detection:
+        selection_img:
+          Image|endswith:
+            - '\vssadmin.exe'
+            - '\wbadmin.exe'
+            - '\bcdedit.exe'
+        selection_cli:
+          CommandLine|contains:
+            - 'delete shadows'
+            - 'delete catalog'
+            - 'recoveryenabled no'
+        condition: selection_img and selection_cli
+    extensions:
+      target_backend: "Sentinel"
+  - rule_id: "4b0a6c71-9e28-4d53-8a42-9c18f5e3b502"
+    suffix: "WMI Win32_ShadowCopy Delete [Splunk]"
+    rule_type: "Splunk"
+    data_source: "Windows Security Event Log"
+    result_mode: "disabled"
+    priority_override: "High"
+    released: true
+    has_run_active: false
+    query: |
+      index=win_sec EventCode=4688 (CommandLine="*Win32_ShadowCopy*" AND CommandLine="*Delete*")
+      | table _time, ComputerName, Account_Name, ParentProcessName, New_Process_Name, CommandLine

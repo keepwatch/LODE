@@ -1,0 +1,880 @@
+{
+  "github_repo": "keepwatch/LODE",
+  "taxonomies": {
+    "categories": [
+      {
+        "value": "Initial Access (TA0001)",
+        "tactic_id": "TA0001",
+        "description": "Techniques used to gain an initial foothold within a network."
+      },
+      {
+        "value": "Execution (TA0002)",
+        "tactic_id": "TA0002",
+        "description": "Techniques that result in adversary-controlled code running on a local or remote system."
+      },
+      {
+        "value": "Persistence (TA0003)",
+        "tactic_id": "TA0003",
+        "description": "Techniques adversaries use to keep access across restarts and credential changes."
+      },
+      {
+        "value": "Privilege Escalation (TA0004)",
+        "tactic_id": "TA0004",
+        "description": "Techniques adversaries use to gain higher-level permissions on a system or network."
+      },
+      {
+        "value": "Defense Evasion (TA0005)",
+        "tactic_id": "TA0005",
+        "description": "Techniques adversaries use to avoid detection throughout their compromise."
+      },
+      {
+        "value": "Credential Access (TA0006)",
+        "tactic_id": "TA0006",
+        "description": "Techniques for stealing credentials like account names and passwords."
+      },
+      {
+        "value": "Discovery (TA0007)",
+        "tactic_id": "TA0007",
+        "description": "Techniques an adversary may use to gain knowledge about the system and internal network."
+      },
+      {
+        "value": "Lateral Movement (TA0008)",
+        "tactic_id": "TA0008",
+        "description": "Techniques that adversaries use to enter and control remote systems on a network."
+      },
+      {
+        "value": "Collection (TA0009)",
+        "tactic_id": "TA0009",
+        "description": "Techniques adversaries may use to gather information relevant to their objectives."
+      },
+      {
+        "value": "Command and Control (TA0011)",
+        "tactic_id": "TA0011",
+        "description": "Techniques that adversaries may use to communicate with systems under their control."
+      },
+      {
+        "value": "Exfiltration (TA0010)",
+        "tactic_id": "TA0010",
+        "description": "Techniques that adversaries may use to steal data from your network."
+      },
+      {
+        "value": "Impact (TA0040)",
+        "tactic_id": "TA0040",
+        "description": "Techniques that adversaries use to disrupt availability or compromise integrity."
+      },
+      {
+        "value": "Policy & Compliance",
+        "tactic_id": "CUSTOM-POL",
+        "description": "Non-ATT&CK operational, audit, or security policy violations."
+      }
+    ],
+    "techniques": [
+      {
+        "value": "T1003.001 - OS Credential Dumping: LSASS Memory",
+        "tactic_ids": [
+          "TA0006"
+        ]
+      },
+      {
+        "value": "T1003.003 - OS Credential Dumping: NTDS",
+        "tactic_ids": [
+          "TA0006"
+        ]
+      },
+      {
+        "value": "T1059.001 - Command and Scripting Interpreter: PowerShell",
+        "tactic_ids": [
+          "TA0002"
+        ]
+      },
+      {
+        "value": "T1059.003 - Command and Scripting Interpreter: Windows Command Shell",
+        "tactic_ids": [
+          "TA0002"
+        ]
+      },
+      {
+        "value": "T1078 - Valid Accounts",
+        "tactic_ids": [
+          "TA0001",
+          "TA0003",
+          "TA0004",
+          "TA0005"
+        ]
+      },
+      {
+        "value": "T1078.004 - Valid Accounts: Cloud Accounts",
+        "tactic_ids": [
+          "TA0001",
+          "TA0003",
+          "TA0004",
+          "TA0005"
+        ]
+      },
+      {
+        "value": "T1098 - Account Manipulation",
+        "tactic_ids": [
+          "TA0003",
+          "TA0004"
+        ]
+      },
+      {
+        "value": "T1098.003 - Account Manipulation: Additional Cloud Roles",
+        "tactic_ids": [
+          "TA0003",
+          "TA0004"
+        ]
+      },
+      {
+        "value": "T1110.003 - Brute Force: Password Spraying",
+        "tactic_ids": [
+          "TA0006"
+        ]
+      },
+      {
+        "value": "T1136.003 - Create Account: Cloud Account",
+        "tactic_ids": [
+          "TA0003"
+        ]
+      },
+      {
+        "value": "T1218.011 - System Binary Proxy Execution: Rundll32",
+        "tactic_ids": [
+          "TA0005"
+        ]
+      },
+      {
+        "value": "T1490 - Inhibit System Recovery",
+        "tactic_ids": [
+          "TA0040"
+        ]
+      },
+      {
+        "value": "T1486 - Data Encrypted for Impact",
+        "tactic_ids": [
+          "TA0040"
+        ]
+      },
+      {
+        "value": "T1528 - Steal Application Access Token",
+        "tactic_ids": [
+          "TA0006"
+        ]
+      },
+      {
+        "value": "T1550.001 - Use Alternate Authentication Material: Application Access Token",
+        "tactic_ids": [
+          "TA0005",
+          "TA0008"
+        ]
+      },
+      {
+        "value": "T1562.001 - Impair Defenses: Disable or Modify Tools",
+        "tactic_ids": [
+          "TA0005"
+        ]
+      },
+      {
+        "value": "T1021.002 - Remote Services: SMB/Windows Admin Shares",
+        "tactic_ids": [
+          "TA0008"
+        ]
+      },
+      {
+        "value": "T1071.001 - Application Layer Protocol: Web Protocols",
+        "tactic_ids": [
+          "TA0011"
+        ]
+      },
+      {
+        "value": "T1567.002 - Exfiltration Over Web Service: Exfiltration to Cloud Storage",
+        "tactic_ids": [
+          "TA0010"
+        ]
+      }
+    ],
+    "priorities": [
+      {
+        "value": "Low",
+        "description": "Informational or low-confidence signal; SLA 5 business days."
+      },
+      {
+        "value": "Medium",
+        "description": "Moderate-confidence suspicious behavior; SLA 24 hours."
+      },
+      {
+        "value": "High",
+        "description": "High-confidence threat behavior requiring same-shift triage; SLA 4 hours."
+      },
+      {
+        "value": "Critical",
+        "description": "Active compromise or destructive threat requiring immediate escalation; SLA 30 minutes."
+      }
+    ],
+    "rule_types": [
+      {
+        "value": "Splunk",
+        "language": "SPL",
+        "description": "Splunk Enterprise / Splunk Cloud Search Processing Language."
+      },
+      {
+        "value": "Sigma",
+        "language": "Sigma YAML",
+        "description": "Vendor-agnostic Sigma rule converted to destination SIEM queries at execution."
+      },
+      {
+        "value": "XSIAM",
+        "language": "XQL",
+        "description": "Palo Alto Cortex XSIAM / XDR Query Language."
+      },
+      {
+        "value": "Sentinel",
+        "language": "KQL",
+        "description": "Microsoft Sentinel / Defender XDR Kusto Query Language."
+      },
+      {
+        "value": "Elastic",
+        "language": "ES|QL",
+        "description": "Elastic Security Query Language / Lucene."
+      }
+    ],
+    "data_sources": [
+      {
+        "value": "Sysmon Operational (Windows)",
+        "category": "Endpoint"
+      },
+      {
+        "value": "Windows Security Event Log",
+        "category": "Endpoint"
+      },
+      {
+        "value": "CrowdStrike Falcon FDR",
+        "category": "EDR"
+      },
+      {
+        "value": "Cortex XDR Endpoint Telemetry",
+        "category": "EDR"
+      },
+      {
+        "value": "Microsoft Defender for Endpoint",
+        "category": "EDR"
+      },
+      {
+        "value": "Okta System Log",
+        "category": "Identity"
+      },
+      {
+        "value": "Entra ID Sign-In & Audit Logs",
+        "category": "Identity"
+      },
+      {
+        "value": "AWS CloudTrail",
+        "category": "Cloud"
+      },
+      {
+        "value": "M365 Unified Audit Log",
+        "category": "SaaS"
+      },
+      {
+        "value": "Palo Alto PAN-OS Traffic & Threat",
+        "category": "Network"
+      },
+      {
+        "value": "Zscaler Web Proxy",
+        "category": "Network"
+      }
+    ],
+    "result_modes": [
+      {
+        "value": "alert",
+        "description": "Creates an active SOAR / Case Management alert for SOC triage (requires peer approval)."
+      },
+      {
+        "value": "correlate",
+        "description": "Emits OCSF risk signal into correlation ledger without opening a standalone SOC ticket."
+      },
+      {
+        "value": "context",
+        "description": "Appends enrichment context onto entity timelines in SOAR for analyst investigation."
+      },
+      {
+        "value": "forensic",
+        "description": "Archives normalized OCSF + raw telemetry into long-term forensic preservation storage."
+      },
+      {
+        "value": "test",
+        "description": "Executes on schedule in QA/shadow mode; suppresses production SOAR case creation."
+      },
+      {
+        "value": "disabled",
+        "description": "Rule is inactive and skipped by the execution scheduler."
+      }
+    ]
+  },
+  "columns": [
+    {
+      "key": "rule_id",
+      "label": "Rule ID"
+    },
+    {
+      "key": "collection_id",
+      "label": "Collection ID"
+    },
+    {
+      "key": "title",
+      "label": "Title"
+    },
+    {
+      "key": "suffix",
+      "label": "Suffix"
+    },
+    {
+      "key": "computed_alert_name",
+      "label": "Computed Alert Name"
+    },
+    {
+      "key": "rule_type",
+      "label": "Rule Type"
+    },
+    {
+      "key": "data_source",
+      "label": "Data Source"
+    },
+    {
+      "key": "result_mode",
+      "label": "Result Mode"
+    },
+    {
+      "key": "effective_priority",
+      "label": "Effective Priority"
+    },
+    {
+      "key": "collection_priority",
+      "label": "Collection Priority"
+    },
+    {
+      "key": "priority_override",
+      "label": "Priority Override"
+    },
+    {
+      "key": "category",
+      "label": "Category"
+    },
+    {
+      "key": "techniques",
+      "label": "Techniques"
+    },
+    {
+      "key": "cron_pattern",
+      "label": "Cron Pattern"
+    },
+    {
+      "key": "start_time",
+      "label": "Start Time"
+    },
+    {
+      "key": "end_time",
+      "label": "End Time"
+    },
+    {
+      "key": "description",
+      "label": "Description"
+    },
+    {
+      "key": "analyst_instructions",
+      "label": "Analyst Instructions"
+    },
+    {
+      "key": "query",
+      "label": "Query / Detection Logic"
+    },
+    {
+      "key": "released",
+      "label": "Released"
+    }
+  ],
+  "collections": [
+    {
+      "collection_id": "COL-001",
+      "title": "LSASS Memory Credential Dumping",
+      "description": "Detects suspicious process access or memory dump creation targeting lsass.exe using comsvcs.dll MiniDump, Task Manager, or direct OpenProcess access masks.",
+      "analyst_instructions": "1. Confirm the source process image and command line accessing lsass.exe.\n2. Verify whether the binary is signed by a known EDR, AV, or crash-dump utility on an approved host.\n3. Check the executing user account for lateral movement or prior privilege escalation within the past 4 hours.\n4. If unauthorized, isolate the host immediately via EDR and rotate credentials for any sessions active on the endpoint.\n",
+      "cron_pattern": "*/15 * * * *",
+      "start_time": "-20m",
+      "end_time": "-5m",
+      "category": "Credential Access (TA0006)",
+      "techniques": [
+        "T1003.001 - OS Credential Dumping: LSASS Memory",
+        "T1218.011 - System Binary Proxy Execution: Rundll32"
+      ],
+      "priority": "Critical",
+      "extensions": {
+        "owner_team": "Endpoint Detection Engineering",
+        "mitre_data_components": [
+          "Process Access",
+          "Command Execution"
+        ]
+      },
+      "rules": [
+        {
+          "rule_id": "d4e81f20-3a9b-4c12-8e71-9b02c4d6e101",
+          "suffix": "Sysmon ProcessAccess [Splunk]",
+          "rule_type": "Splunk",
+          "data_source": "Sysmon Operational (Windows)",
+          "result_mode": "alert",
+          "priority_override": null,
+          "query": "index=win_sysmon EventCode=10 TargetImage=\"*\\\\lsass.exe\" GrantedAccess IN (\"0x1010\", \"0x1410\", \"0x1438\", \"0x143a\", \"0x1fffff\")\n| where NOT match(SourceImage, \"(?i)(MsMpEng|csfalconservice|cyserver)\\\\.exe$\")\n| stats count min(_time) as first_seen max(_time) as last_seen values(GrantedAccess) as access_masks by Computer, SourceImage, TargetImage, SourceUser\n",
+          "released": true,
+          "has_run_active": true,
+          "extensions": {
+            "splunk_app": "TA-microsoft-sysmon"
+          }
+        },
+        {
+          "rule_id": "a7c93e14-6b28-4f55-9d13-2e84f1a9c102",
+          "suffix": "Comsvcs MiniDump CLI [Sigma]",
+          "rule_type": "Sigma",
+          "data_source": "CrowdStrike Falcon FDR",
+          "result_mode": "alert",
+          "priority_override": "High",
+          "query": "title: LSASS Dump via Comsvcs MiniDump\nlogsource:\n  category: process_creation\n  product: windows\ndetection:\n  selection_dll:\n    CommandLine|contains:\n      - 'comsvcs.dll'\n      - 'comsvcs'\n  selection_func:\n    CommandLine|contains:\n      - 'MiniDump'\n      - '#24'\n  condition: selection_dll and selection_func\n",
+          "released": true,
+          "has_run_active": true,
+          "extensions": {
+            "target_backend": "Splunk"
+          }
+        },
+        {
+          "rule_id": "5f2b8d91-1c47-4a83-b6e5-7d39c0e2a103",
+          "suffix": "XDR LSASS Handle Access [XSIAM]",
+          "rule_type": "XSIAM",
+          "data_source": "Cortex XDR Endpoint Telemetry",
+          "result_mode": "correlate",
+          "priority_override": "High",
+          "query": "dataset = xdr_data\n| filter event_type = ENUM.PROCESS and action_process_image_name ~= \"rundll32\\.exe|procdump.*\\.exe\"\n| filter action_process_image_command_line ~= \"(?i)lsass|MiniDump\"\n| fields _time, agent_hostname, actor_primary_username, action_process_image_path, action_process_image_command_line\n",
+          "released": true,
+          "has_run_active": true,
+          "extensions": {}
+        }
+      ]
+    },
+    {
+      "collection_id": "COL-002",
+      "title": "Suspicious OAuth Token Grant & Impossible Travel",
+      "description": "Identifies high-risk OAuth application token grants or sign-in sessions originating from anomalous ASNs following a recent interactive login.",
+      "analyst_instructions": "1. Inspect the OAuth client application ID, publisher verification state, and requested scopes (e.g., Mail.ReadWrite, Files.ReadWrite.All).\n2. Compare source IP ASN and device fingerprint against the user's 30-day baseline.\n3. Contact the user out-of-band to verify consent; if unverified, revoke refresh tokens and disable the OAuth grant.\n",
+      "cron_pattern": "0 * * * *",
+      "start_time": "-65m",
+      "end_time": "-5m",
+      "category": "Credential Access (TA0006)",
+      "techniques": [
+        "T1528 - Steal Application Access Token",
+        "T1078.004 - Valid Accounts: Cloud Accounts"
+      ],
+      "priority": "High",
+      "extensions": {
+        "owner_team": "Identity & SaaS Detection"
+      },
+      "rules": [
+        {
+          "rule_id": "8b1e4c62-9f05-4d38-a2c7-3e51b9d4f201",
+          "suffix": "High-Privilege OAuth Consent [Sentinel]",
+          "rule_type": "Sentinel",
+          "data_source": "Entra ID Sign-In & Audit Logs",
+          "result_mode": "alert",
+          "priority_override": null,
+          "query": "AuditLogs\n| where OperationName == \"Consent to application\"\n| extend AppId = tostring(TargetResources[0].id), ModifiedProps = TargetResources[0].modifiedProperties\n| where tostring(ModifiedProps) has_any (\"Mail.ReadWrite\", \"Directory.ReadWrite.All\", \"Files.ReadWrite.All\")\n| project TimeGenerated, InitiatedByUser = tostring(InitiatedBy.user.userPrincipalName), IpAddress = tostring(InitiatedBy.user.ipAddress), AppId\n",
+          "released": true,
+          "has_run_active": true,
+          "extensions": {}
+        },
+        {
+          "rule_id": "c3a67d09-4e82-4b19-8f54-6a12e8c7b202",
+          "suffix": "Okta Session ASN Jump [Splunk]",
+          "rule_type": "Splunk",
+          "data_source": "Okta System Log",
+          "result_mode": "context",
+          "priority_override": "Medium",
+          "query": "index=okta eventType=\"user.session.start\" outcome.result=\"SUCCESS\"\n| stats dc(securityContext.asNumber) as distinct_asns values(client.ipAddress) as src_ips values(client.geographicalContext.country) as countries by actor.alternateId\n| where distinct_asns > 1 AND mvcount(countries) > 1\n",
+          "released": true,
+          "has_run_active": true,
+          "extensions": {}
+        }
+      ]
+    },
+    {
+      "collection_id": "COL-003",
+      "title": "AWS IAM Privilege Escalation via Policy Attachment",
+      "description": "Monitors AWS CloudTrail management events for IAM policy attachments, inline policy edits, or PassRole combinations capable of escalating principal permissions to AdministratorAccess.",
+      "analyst_instructions": "1. Review userIdentity.arn and sourceIPAddress in the CloudTrail event.\n2. Check whether the change originated from an approved Terraform/CI pipeline role or emergency break-glass workflow.\n3. Inspect subsequent API calls made by the target role/user after policy attachment.\n",
+      "cron_pattern": "*/30 * * * *",
+      "start_time": "-35m",
+      "end_time": "-5m",
+      "category": "Privilege Escalation (TA0004)",
+      "techniques": [
+        "T1098.003 - Account Manipulation: Additional Cloud Roles",
+        "T1078.004 - Valid Accounts: Cloud Accounts"
+      ],
+      "priority": "High",
+      "extensions": {
+        "owner_team": "Cloud Security Engineering"
+      },
+      "rules": [
+        {
+          "rule_id": "1e9d5a37-8c14-4f62-9b48-4c73a1e5d301",
+          "suffix": "Admin Policy Attached [Splunk]",
+          "rule_type": "Splunk",
+          "data_source": "AWS CloudTrail",
+          "result_mode": "alert",
+          "priority_override": "Critical",
+          "query": "index=aws_cloudtrail sourcetype=\"aws:cloudtrail\" eventName IN (\"AttachUserPolicy\", \"AttachRolePolicy\", \"PutUserPolicy\", \"PutRolePolicy\")\n| where match('requestParameters.policyArn', \"(?i)AdministratorAccess|PowerUserAccess\")\n| table _time, awsRegion, userIdentity.arn, sourceIPAddress, eventName, requestParameters.policyArn, requestParameters.roleName, requestParameters.userName\n",
+          "released": true,
+          "has_run_active": true,
+          "extensions": {}
+        },
+        {
+          "rule_id": "6f4c2b85-0d73-4e91-a5c2-8b90d3f6a302",
+          "suffix": "IAM Inline Wildcard Policy [Sigma]",
+          "rule_type": "Sigma",
+          "data_source": "AWS CloudTrail",
+          "result_mode": "test",
+          "priority_override": "Medium",
+          "query": "title: AWS IAM Inline Policy With Wildcard Action\nlogsource:\n  product: aws\n  service: cloudtrail\ndetection:\n  selection:\n    eventSource: 'iam.amazonaws.com'\n    eventName:\n      - 'PutUserPolicy'\n      - 'PutRolePolicy'\n      - 'PutGroupPolicy'\n    requestParameters.policyDocument|contains: '\"Action\":\"*\"'\n  condition: selection\n",
+          "released": true,
+          "has_run_active": false,
+          "extensions": {
+            "target_backend": "XSIAM"
+          }
+        }
+      ]
+    },
+    {
+      "collection_id": "COL-004",
+      "title": "Encoded PowerShell Web Cradle & C2 Beaconing",
+      "description": "Detects obfuscated or Base64-encoded PowerShell execution invoking web download cradles (DownloadString, Invoke-WebRequest, Net.WebClient) from non-standard parent processes.",
+      "analyst_instructions": "1. Decode the Base64 payload (-enc / -EncodedCommand) and extract target URLs or domains.\n2. Check proxy/firewall telemetry for outbound connections from the host to the extracted destination.\n3. Inspect parent process tree (e.g., WINWORD.EXE, EXCEL.EXE, wmiprvse.exe) to determine initial vector.\n",
+      "cron_pattern": "0 * * * *",
+      "start_time": "-30m",
+      "end_time": "now",
+      "category": "Execution (TA0002)",
+      "techniques": [
+        "T1059.001 - Command and Scripting Interpreter: PowerShell",
+        "T1071.001 - Application Layer Protocol: Web Protocols"
+      ],
+      "priority": "High",
+      "extensions": {
+        "owner_team": "Endpoint Detection Engineering",
+        "notes": "Intentional lookback window example (-30m on a 60m cron) demonstrating LODE's cron-vs-window mismatch warn linter."
+      },
+      "rules": [
+        {
+          "rule_id": "9a3f7e18-5b61-4c24-8d09-1f45e2b8c401",
+          "suffix": "Encoded Cradle Execution [XSIAM]",
+          "rule_type": "XSIAM",
+          "data_source": "Cortex XDR Endpoint Telemetry",
+          "result_mode": "alert",
+          "priority_override": null,
+          "query": "dataset = xdr_data\n| filter event_type = ENUM.PROCESS and action_process_image_name ~= \"(?i)powershell\\.exe|pwsh\\.exe\"\n| filter action_process_image_command_line ~= \"(?i)(-enc|-encodedcommand|downloadstring|net\\.webclient)\"\n| fields _time, agent_hostname, actor_primary_username, actor_process_image_name, action_process_image_command_line\n",
+          "released": true,
+          "has_run_active": true,
+          "extensions": {}
+        },
+        {
+          "rule_id": "2c8b1d54-7a39-4e68-b1f3-5d07a9c4e402",
+          "suffix": "Proxy PowerShell User-Agent [Elastic]",
+          "rule_type": "Elastic",
+          "data_source": "Zscaler Web Proxy",
+          "result_mode": "forensic",
+          "priority_override": "Low",
+          "query": "FROM logs-zscaler*\n| WHERE user_agent.original LIKE \"*WindowsPowerShell*\" OR url.original LIKE \"*.ps1*\"\n| KEEP @timestamp, source.ip, user.name, destination.domain, url.original, user_agent.original\n",
+          "released": true,
+          "has_run_active": true,
+          "extensions": {}
+        }
+      ]
+    },
+    {
+      "collection_id": "COL-005",
+      "title": "Volume Shadow Copy Deletion & Recovery Inhibition",
+      "description": "Detects execution of vssadmin, wbadmin, bcdedit, or WMI Win32_ShadowCopy deletion routines commonly run immediately prior to ransomware encryption.",
+      "analyst_instructions": "1. Treat as an active pre-ransomware indicator and escalate immediately if not tied to a documented backup agent maintenance window.\n2. Check for sibling processes launched by the same parent PID or user account across neighboring SMB hosts.\n3. Trigger immediate host network containment via EDR if unauthorized.\n",
+      "cron_pattern": "*/10 * * * *",
+      "start_time": "-15m",
+      "end_time": "now",
+      "category": "Impact (TA0040)",
+      "techniques": [
+        "T1490 - Inhibit System Recovery",
+        "T1486 - Data Encrypted for Impact"
+      ],
+      "priority": "Critical",
+      "extensions": {
+        "owner_team": "Ransomware Defense Working Group"
+      },
+      "rules": [
+        {
+          "rule_id": "7d5e9a23-2f84-4b76-9c15-0e63b8d1f501",
+          "suffix": "VSSAdmin Delete Shadows [Sigma]",
+          "rule_type": "Sigma",
+          "data_source": "Microsoft Defender for Endpoint",
+          "result_mode": "alert",
+          "priority_override": null,
+          "query": "title: Shadow Copies Deleted Using Operating Systems Utilities\nlogsource:\n  category: process_creation\n  product: windows\ndetection:\n  selection_img:\n    Image|endswith:\n      - '\\vssadmin.exe'\n      - '\\wbadmin.exe'\n      - '\\bcdedit.exe'\n  selection_cli:\n    CommandLine|contains:\n      - 'delete shadows'\n      - 'delete catalog'\n      - 'recoveryenabled no'\n  condition: selection_img and selection_cli\n",
+          "released": true,
+          "has_run_active": true,
+          "extensions": {
+            "target_backend": "Sentinel"
+          }
+        },
+        {
+          "rule_id": "4b0a6c71-9e28-4d53-8a42-9c18f5e3b502",
+          "suffix": "WMI Win32_ShadowCopy Delete [Splunk]",
+          "rule_type": "Splunk",
+          "data_source": "Windows Security Event Log",
+          "result_mode": "disabled",
+          "priority_override": "High",
+          "query": "index=win_sec EventCode=4688 (CommandLine=\"*Win32_ShadowCopy*\" AND CommandLine=\"*Delete*\")\n| table _time, ComputerName, Account_Name, ParentProcessName, New_Process_Name, CommandLine\n",
+          "released": true,
+          "has_run_active": false,
+          "extensions": {}
+        }
+      ]
+    }
+  ],
+  "proposals": [
+    {
+      "proposal_id": "PR-103",
+      "collection_id": "COL-002",
+      "rule_id": "c3a67d09-4e82-4b19-8f54-6a12e8c7b202",
+      "action_summary": "Result-mode change (c3a67d09-4e82-4b19-8f54-6a12e8c7b202) in COL-002",
+      "required_role": "peer",
+      "trigger_reasons": [
+        "Setting previously running rule 'c3a67d09-4e82-4b19-8f54-6a12e8c7b202' from 'context' to 'disabled' requires Peer Approval."
+      ],
+      "submitted_by": "devon.brooks",
+      "created_at": "2026-12-22T13:05:00Z",
+      "status": "pending",
+      "github_pr_url": "https://github.com/keepwatch/LODE/pulls",
+      "github_proposal_url": "https://github.com/keepwatch/LODE/issues/new?labels=lode-proposal%2Capproval%3Apeer&title=%5BLODE%5D+COL-002%3A+Suspicious+OAuth+Token+Grant+%26+Impossible+Travel&body=%23%23%23+LODE+Validated+Change+Proposal%0A-+%2A%2ACollection+ID%2A%2A%3A+%60COL-002%60%0A-+%2A%2ATarget+File%2A%2A%3A+%60detections%2Fcollections%2FCOL-002-suspicious-oauth-token-grant-impossible-travel.yaml%60%0A-+%2A%2AConditional+Approval+Tier%2A%2A%3A+%2A%2APeer+Approval+Required+%28Result-Mode+Gate%29%2A%2A+%28%60approval%3Apeer%60%29%0A-+Setting+previously+running+rule+%27c3a67d09-4e82-4b19-8f54-6a12e8c7b202%27+from+%27context%27+to+%27disabled%27+requires+Peer+Approval.%0A%0A%60%60%60yaml%0Acollection_id%3A+COL-002%0Atitle%3A+Suspicious+OAuth+Token+Grant+%26+Impossible+Travel%0Adescription%3A+Identifies+high-risk+OAuth+application+token+grants+or+sign-in+sessions%0A++originating+from+anomalous+ASNs+following+a+recent+interactive+login.%0Aanalyst_instructions%3A+%271.+Inspect+the+OAuth+client+application+ID%2C+publisher+verification%0A++state%2C+and+requested+scopes+%28e.g.%2C+Mail.ReadWrite%2C+Files.ReadWrite.All%29.%0A%0A++2.+Compare+source+IP+ASN+and+device+fingerprint+against+the+user%27%27s+30-day+baseline.%0A%0A++3.+Contact+the+user+out-of-band+to+verify+consent%3B+if+unverified%2C+revoke+refresh%0A++tokens+and+disable+the+OAuth+grant.%0A%0A++%27%0Acron_pattern%3A+0+%2A+%2A+%2A+%2A%0Astart_time%3A+-65m%0Aend_time%3A+-5m%0Acategory%3A+Credential+Access+%28TA0006%29%0Atechniques%3A%0A-+T1528+-+Steal+Application+Access+Token%0A-+%27T1078.004+-+Valid+Accounts%3A+Cloud+Accounts%27%0Apriority%3A+High%0Aextensions%3A%0A++owner_team%3A+Identity+%26+SaaS+Detection%0Arules%3A%0A-+rule_id%3A+8b1e4c62-9f05-4d38-a2c7-3e51b9d4f201%0A++suffix%3A+High-Privilege+OAuth+Consent+%5BSentinel%5D%0A++rule_type%3A+Sentinel%0A++data_source%3A+Entra+ID+Sign-In+%26+Audit+Logs%0A++result_mode%3A+alert%0A++priority_override%3A+null%0A++query%3A+%27AuditLogs%0A%0A++++%7C+where+OperationName+%3D%3D+%22Consent+to+application%22%0A%0A++++%7C+extend+AppId+%3D+tostring%28TargetResources%5B0%5D.id%29%2C+ModifiedProps+%3D+TargetResources%5B0%5D.modifiedProperties%0A%0A++++%7C+where+tostring%28ModifiedProps%29+has_any+%28%22Mail.ReadWrite%22%2C+%22Directory.ReadWrite.All%22%2C%0A++++%22Files.ReadWrite.All%22%29%0A%0A++++%7C+project+TimeGenerated%2C+InitiatedByUser+%3D+tostring%28InitiatedBy.user.userPrincipalName%29%2C%0A++++IpAddress+%3D+tostring%28InitiatedBy.user.ipAddress%29%2C+AppId%0A%0A++++%27%0A++released%3A+true%0A++has_run_active%3A+true%0A++extensions%3A+%7B%7D%0A-+rule_id%3A+c3a67d09-4e82-4b19-8f54-6a12e8c7b202%0A++suffix%3A+Okta+Session+ASN+Jump+%5BSplunk%5D%0A++rule_type%3A+Splunk%0A++data_source%3A+Okta+System+Log%0A++result_mode%3A+disabled%0A++priority_override%3A+Medium%0A++query%3A+%27index%3Dokta+eventType%3D%22user.session.start%22+outcome.result%3D%22SUCCESS%22%0A%0A++++%7C+stats+dc%28securityContext.asNumber%29+as+distinct_asns+values%28client.ipAddress%29%0A++++as+src_ips+values%28client.geographicalContext.country%29+as+countries+by+actor.alternateId%0A%0A++++%7C+where+distinct_asns+%3E+1+AND+mvcount%28countries%29+%3E+1%0A%0A++++%27%0A++released%3A+true%0A++has_run_active%3A+true%0A++extensions%3A+%7B%7D%0A%60%60%60%0A",
+      "after_collection": {
+        "collection_id": "COL-002",
+        "title": "Suspicious OAuth Token Grant & Impossible Travel",
+        "description": "Identifies high-risk OAuth application token grants or sign-in sessions originating from anomalous ASNs following a recent interactive login.",
+        "analyst_instructions": "1. Inspect the OAuth client application ID, publisher verification state, and requested scopes (e.g., Mail.ReadWrite, Files.ReadWrite.All).\n2. Compare source IP ASN and device fingerprint against the user's 30-day baseline.\n3. Contact the user out-of-band to verify consent; if unverified, revoke refresh tokens and disable the OAuth grant.\n",
+        "cron_pattern": "0 * * * *",
+        "start_time": "-65m",
+        "end_time": "-5m",
+        "category": "Credential Access (TA0006)",
+        "techniques": [
+          "T1528 - Steal Application Access Token",
+          "T1078.004 - Valid Accounts: Cloud Accounts"
+        ],
+        "priority": "High",
+        "extensions": {
+          "owner_team": "Identity & SaaS Detection"
+        },
+        "rules": [
+          {
+            "rule_id": "8b1e4c62-9f05-4d38-a2c7-3e51b9d4f201",
+            "suffix": "High-Privilege OAuth Consent [Sentinel]",
+            "rule_type": "Sentinel",
+            "data_source": "Entra ID Sign-In & Audit Logs",
+            "result_mode": "alert",
+            "priority_override": null,
+            "query": "AuditLogs\n| where OperationName == \"Consent to application\"\n| extend AppId = tostring(TargetResources[0].id), ModifiedProps = TargetResources[0].modifiedProperties\n| where tostring(ModifiedProps) has_any (\"Mail.ReadWrite\", \"Directory.ReadWrite.All\", \"Files.ReadWrite.All\")\n| project TimeGenerated, InitiatedByUser = tostring(InitiatedBy.user.userPrincipalName), IpAddress = tostring(InitiatedBy.user.ipAddress), AppId\n",
+            "released": true,
+            "has_run_active": true,
+            "extensions": {}
+          },
+          {
+            "rule_id": "c3a67d09-4e82-4b19-8f54-6a12e8c7b202",
+            "suffix": "Okta Session ASN Jump [Splunk]",
+            "rule_type": "Splunk",
+            "data_source": "Okta System Log",
+            "result_mode": "disabled",
+            "priority_override": "Medium",
+            "query": "index=okta eventType=\"user.session.start\" outcome.result=\"SUCCESS\"\n| stats dc(securityContext.asNumber) as distinct_asns values(client.ipAddress) as src_ips values(client.geographicalContext.country) as countries by actor.alternateId\n| where distinct_asns > 1 AND mvcount(countries) > 1\n",
+            "released": true,
+            "has_run_active": true,
+            "extensions": {}
+          }
+        ]
+      }
+    },
+    {
+      "proposal_id": "PR-102",
+      "collection_id": "COL-003",
+      "rule_id": "6f4c2b85-0d73-4e91-a5c2-8b90d3f6a302",
+      "action_summary": "Result-mode change (6f4c2b85-0d73-4e91-a5c2-8b90d3f6a302) in COL-003",
+      "required_role": "peer",
+      "trigger_reasons": [
+        "Setting rule '6f4c2b85-0d73-4e91-a5c2-8b90d3f6a302' from 'test' to 'alert' mode requires Peer Approval."
+      ],
+      "submitted_by": "alex.chen",
+      "created_at": "2026-12-22T12:45:00Z",
+      "status": "pending",
+      "github_pr_url": "https://github.com/keepwatch/LODE/pulls",
+      "github_proposal_url": "https://github.com/keepwatch/LODE/issues/new?labels=lode-proposal%2Capproval%3Apeer&title=%5BLODE%5D+COL-003%3A+AWS+IAM+Privilege+Escalation+via+Policy+Attachment&body=%23%23%23+LODE+Validated+Change+Proposal%0A-+%2A%2ACollection+ID%2A%2A%3A+%60COL-003%60%0A-+%2A%2ATarget+File%2A%2A%3A+%60detections%2Fcollections%2FCOL-003-aws-iam-privilege-escalation-via-policy-attachme.yaml%60%0A-+%2A%2AConditional+Approval+Tier%2A%2A%3A+%2A%2APeer+Approval+Required+%28Result-Mode+Gate%29%2A%2A+%28%60approval%3Apeer%60%29%0A-+Setting+rule+%276f4c2b85-0d73-4e91-a5c2-8b90d3f6a302%27+from+%27test%27+to+%27alert%27+mode+requires+Peer+Approval.%0A%0A%60%60%60yaml%0Acollection_id%3A+COL-003%0Atitle%3A+AWS+IAM+Privilege+Escalation+via+Policy+Attachment%0Adescription%3A+Monitors+AWS+CloudTrail+management+events+for+IAM+policy+attachments%2C%0A++inline+policy+edits%2C+or+PassRole+combinations+capable+of+escalating+principal+permissions%0A++to+AdministratorAccess.%0Aanalyst_instructions%3A+%271.+Review+userIdentity.arn+and+sourceIPAddress+in+the+CloudTrail%0A++event.%0A%0A++2.+Check+whether+the+change+originated+from+an+approved+Terraform%2FCI+pipeline+role%0A++or+emergency+break-glass+workflow.%0A%0A++3.+Inspect+subsequent+API+calls+made+by+the+target+role%2Fuser+after+policy+attachment.%0A%0A++%27%0Acron_pattern%3A+%27%2A%2F30+%2A+%2A+%2A+%2A%27%0Astart_time%3A+-35m%0Aend_time%3A+-5m%0Acategory%3A+Privilege+Escalation+%28TA0004%29%0Atechniques%3A%0A-+%27T1098.003+-+Account+Manipulation%3A+Additional+Cloud+Roles%27%0A-+%27T1078.004+-+Valid+Accounts%3A+Cloud+Accounts%27%0Apriority%3A+High%0Aextensions%3A%0A++owner_team%3A+Cloud+Security+Engineering%0Arules%3A%0A-+rule_id%3A+1e9d5a37-8c14-4f62-9b48-4c73a1e5d301%0A++suffix%3A+Admin+Policy+Attached+%5BSplunk%5D%0A++rule_type%3A+Splunk%0A++data_source%3A+AWS+CloudTrail%0A++result_mode%3A+alert%0A++priority_override%3A+Critical%0A++query%3A+%27index%3Daws_cloudtrail+sourcetype%3D%22aws%3Acloudtrail%22+eventName+IN+%28%22AttachUserPolicy%22%2C%0A++++%22AttachRolePolicy%22%2C+%22PutUserPolicy%22%2C+%22PutRolePolicy%22%29%0A%0A++++%7C+where+match%28%27%27requestParameters.policyArn%27%27%2C+%22%28%3Fi%29AdministratorAccess%7CPowerUserAccess%22%29%0A%0A++++%7C+table+_time%2C+awsRegion%2C+userIdentity.arn%2C+sourceIPAddress%2C+eventName%2C+requestParameters.policyArn%2C%0A++++requestParameters.roleName%2C+requestParameters.userName%0A%0A++++%27%0A++released%3A+true%0A++has_run_active%3A+true%0A++extensions%3A+%7B%7D%0A-+rule_id%3A+6f4c2b85-0d73-4e91-a5c2-8b90d3f6a302%0A++suffix%3A+IAM+Inline+Wildcard+Policy+%5BSigma%5D%0A++rule_type%3A+Sigma%0A++data_source%3A+AWS+CloudTrail%0A++result_mode%3A+alert%0A++priority_override%3A+High%0A++query%3A+%22title%3A+AWS+IAM+Inline+Policy+With+Wildcard+Action%5Cnlogsource%3A%5Cn++product%3A%5C%0A++++%5C+aws%5Cn++service%3A+cloudtrail%5Cndetection%3A%5Cn++selection%3A%5Cn++++eventSource%3A+%27iam.amazonaws.com%27%5Cn%5C%0A++++%5C++++eventName%3A%5Cn++++++-+%27PutUserPolicy%27%5Cn++++++-+%27PutRolePolicy%27%5Cn++++++-+%27PutGroupPolicy%27%5Cn%5C%0A++++%5C++++requestParameters.policyDocument%7Ccontains%3A+%27%5C%22Action%5C%22%3A%5C%22%2A%5C%22%27%5Cn++condition%3A%5C%0A++++%5C+selection%5Cn%22%0A++released%3A+true%0A++has_run_active%3A+true%0A++extensions%3A%0A++++target_backend%3A+XSIAM%0A%60%60%60%0A",
+      "after_collection": {
+        "collection_id": "COL-003",
+        "title": "AWS IAM Privilege Escalation via Policy Attachment",
+        "description": "Monitors AWS CloudTrail management events for IAM policy attachments, inline policy edits, or PassRole combinations capable of escalating principal permissions to AdministratorAccess.",
+        "analyst_instructions": "1. Review userIdentity.arn and sourceIPAddress in the CloudTrail event.\n2. Check whether the change originated from an approved Terraform/CI pipeline role or emergency break-glass workflow.\n3. Inspect subsequent API calls made by the target role/user after policy attachment.\n",
+        "cron_pattern": "*/30 * * * *",
+        "start_time": "-35m",
+        "end_time": "-5m",
+        "category": "Privilege Escalation (TA0004)",
+        "techniques": [
+          "T1098.003 - Account Manipulation: Additional Cloud Roles",
+          "T1078.004 - Valid Accounts: Cloud Accounts"
+        ],
+        "priority": "High",
+        "extensions": {
+          "owner_team": "Cloud Security Engineering"
+        },
+        "rules": [
+          {
+            "rule_id": "1e9d5a37-8c14-4f62-9b48-4c73a1e5d301",
+            "suffix": "Admin Policy Attached [Splunk]",
+            "rule_type": "Splunk",
+            "data_source": "AWS CloudTrail",
+            "result_mode": "alert",
+            "priority_override": "Critical",
+            "query": "index=aws_cloudtrail sourcetype=\"aws:cloudtrail\" eventName IN (\"AttachUserPolicy\", \"AttachRolePolicy\", \"PutUserPolicy\", \"PutRolePolicy\")\n| where match('requestParameters.policyArn', \"(?i)AdministratorAccess|PowerUserAccess\")\n| table _time, awsRegion, userIdentity.arn, sourceIPAddress, eventName, requestParameters.policyArn, requestParameters.roleName, requestParameters.userName\n",
+            "released": true,
+            "has_run_active": true,
+            "extensions": {}
+          },
+          {
+            "rule_id": "6f4c2b85-0d73-4e91-a5c2-8b90d3f6a302",
+            "suffix": "IAM Inline Wildcard Policy [Sigma]",
+            "rule_type": "Sigma",
+            "data_source": "AWS CloudTrail",
+            "result_mode": "alert",
+            "priority_override": "High",
+            "query": "title: AWS IAM Inline Policy With Wildcard Action\nlogsource:\n  product: aws\n  service: cloudtrail\ndetection:\n  selection:\n    eventSource: 'iam.amazonaws.com'\n    eventName:\n      - 'PutUserPolicy'\n      - 'PutRolePolicy'\n      - 'PutGroupPolicy'\n    requestParameters.policyDocument|contains: '\"Action\":\"*\"'\n  condition: selection\n",
+            "released": true,
+            "has_run_active": true,
+            "extensions": {
+              "target_backend": "XSIAM"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "proposal_id": "PR-101",
+      "collection_id": "COL-003",
+      "rule_id": "3b7e91a4-2c58-4d19-9e63-8f14c2a7b303",
+      "action_summary": "New rule release (3b7e91a4-2c58-4d19-9e63-8f14c2a7b303) in COL-003",
+      "required_role": "manager",
+      "trigger_reasons": [
+        "New rule '3b7e91a4-2c58-4d19-9e63-8f14c2a7b303' requires Manager Approval before initial release."
+      ],
+      "submitted_by": "maya.lin",
+      "created_at": "2026-12-22T12:10:00Z",
+      "status": "pending",
+      "github_pr_url": "https://github.com/keepwatch/LODE/pulls",
+      "github_proposal_url": "https://github.com/keepwatch/LODE/issues/new?labels=lode-proposal%2Capproval%3Amanager&title=%5BLODE%5D+COL-003%3A+AWS+IAM+Privilege+Escalation+via+Policy+Attachment&body=%23%23%23+LODE+Validated+Change+Proposal%0A-+%2A%2ACollection+ID%2A%2A%3A+%60COL-003%60%0A-+%2A%2ATarget+File%2A%2A%3A+%60detections%2Fcollections%2FCOL-003-aws-iam-privilege-escalation-via-policy-attachme.yaml%60%0A-+%2A%2AConditional+Approval+Tier%2A%2A%3A+%2A%2AManager+Approval+Required+%28New+Rule+Release%29%2A%2A+%28%60approval%3Amanager%60%29%0A-+New+rule+%273b7e91a4-2c58-4d19-9e63-8f14c2a7b303%27+requires+Manager+Approval+before+initial+release.%0A%0A%60%60%60yaml%0Acollection_id%3A+COL-003%0Atitle%3A+AWS+IAM+Privilege+Escalation+via+Policy+Attachment%0Adescription%3A+Monitors+AWS+CloudTrail+management+events+for+IAM+policy+attachments%2C%0A++inline+policy+edits%2C+or+PassRole+combinations+capable+of+escalating+principal+permissions%0A++to+AdministratorAccess.%0Aanalyst_instructions%3A+%271.+Review+userIdentity.arn+and+sourceIPAddress+in+the+CloudTrail%0A++event.%0A%0A++2.+Check+whether+the+change+originated+from+an+approved+Terraform%2FCI+pipeline+role%0A++or+emergency+break-glass+workflow.%0A%0A++3.+Inspect+subsequent+API+calls+made+by+the+target+role%2Fuser+after+policy+attachment.%0A%0A++%27%0Acron_pattern%3A+%27%2A%2F30+%2A+%2A+%2A+%2A%27%0Astart_time%3A+-35m%0Aend_time%3A+-5m%0Acategory%3A+Privilege+Escalation+%28TA0004%29%0Atechniques%3A%0A-+%27T1098.003+-+Account+Manipulation%3A+Additional+Cloud+Roles%27%0A-+%27T1078.004+-+Valid+Accounts%3A+Cloud+Accounts%27%0Apriority%3A+High%0Aextensions%3A%0A++owner_team%3A+Cloud+Security+Engineering%0Arules%3A%0A-+rule_id%3A+1e9d5a37-8c14-4f62-9b48-4c73a1e5d301%0A++suffix%3A+Admin+Policy+Attached+%5BSplunk%5D%0A++rule_type%3A+Splunk%0A++data_source%3A+AWS+CloudTrail%0A++result_mode%3A+alert%0A++priority_override%3A+Critical%0A++query%3A+%27index%3Daws_cloudtrail+sourcetype%3D%22aws%3Acloudtrail%22+eventName+IN+%28%22AttachUserPolicy%22%2C%0A++++%22AttachRolePolicy%22%2C+%22PutUserPolicy%22%2C+%22PutRolePolicy%22%29%0A%0A++++%7C+where+match%28%27%27requestParameters.policyArn%27%27%2C+%22%28%3Fi%29AdministratorAccess%7CPowerUserAccess%22%29%0A%0A++++%7C+table+_time%2C+awsRegion%2C+userIdentity.arn%2C+sourceIPAddress%2C+eventName%2C+requestParameters.policyArn%2C%0A++++requestParameters.roleName%2C+requestParameters.userName%0A%0A++++%27%0A++released%3A+true%0A++has_run_active%3A+true%0A++extensions%3A+%7B%7D%0A-+rule_id%3A+6f4c2b85-0d73-4e91-a5c2-8b90d3f6a302%0A++suffix%3A+IAM+Inline+Wildcard+Policy+%5BSigma%5D%0A++rule_type%3A+Sigma%0A++data_source%3A+AWS+CloudTrail%0A++result_mode%3A+test%0A++priority_override%3A+Medium%0A++query%3A+%22title%3A+AWS+IAM+Inline+Policy+With+Wildcard+Action%5Cnlogsource%3A%5Cn++product%3A%5C%0A++++%5C+aws%5Cn++service%3A+cloudtrail%5Cndetection%3A%5Cn++selection%3A%5Cn++++eventSource%3A+%27iam.amazonaws.com%27%5Cn%5C%0A++++%5C++++eventName%3A%5Cn++++++-+%27PutUserPolicy%27%5Cn++++++-+%27PutRolePolicy%27%5Cn++++++-+%27PutGroupPolicy%27%5Cn%5C%0A++++%5C++++requestParameters.policyDocument%7Ccontains%3A+%27%5C%22Action%5C%22%3A%5C%22%2A%5C%22%27%5Cn++condition%3A%5C%0A++++%5C+selection%5Cn%22%0A++released%3A+true%0A++has_run_active%3A+false%0A++extensions%3A%0A++++target_backend%3A+XSIAM%0A-+rule_id%3A+3b7e91a4-2c58-4d19-9e63-8f14c2a7b303%0A++suffix%3A+AWS+Cross-Account+Admin+Role+Assume+%5BSentinel%5D%0A++rule_type%3A+Sentinel%0A++data_source%3A+AWS+CloudTrail%0A++result_mode%3A+test%0A++priority_override%3A+High%0A++query%3A+%27AWSCloudTrail%0A%0A++++%7C+where+EventName+in+%28%27%27AttachRolePolicy%27%27%2C+%27%27PutRolePolicy%27%27%29%0A%0A++++%7C+where+RequestParameters+has+%27%27AdministratorAccess%27%27%0A%0A++++%7C+project+TimeGenerated%2C+UserIdentityArn%2C+SourceIpAddress%2C+EventName%2C+RequestParameters%27%0A++released%3A+true%0A++has_run_active%3A+false%0A++extensions%3A+%7B%7D%0A%60%60%60%0A",
+      "after_collection": {
+        "collection_id": "COL-003",
+        "title": "AWS IAM Privilege Escalation via Policy Attachment",
+        "description": "Monitors AWS CloudTrail management events for IAM policy attachments, inline policy edits, or PassRole combinations capable of escalating principal permissions to AdministratorAccess.",
+        "analyst_instructions": "1. Review userIdentity.arn and sourceIPAddress in the CloudTrail event.\n2. Check whether the change originated from an approved Terraform/CI pipeline role or emergency break-glass workflow.\n3. Inspect subsequent API calls made by the target role/user after policy attachment.\n",
+        "cron_pattern": "*/30 * * * *",
+        "start_time": "-35m",
+        "end_time": "-5m",
+        "category": "Privilege Escalation (TA0004)",
+        "techniques": [
+          "T1098.003 - Account Manipulation: Additional Cloud Roles",
+          "T1078.004 - Valid Accounts: Cloud Accounts"
+        ],
+        "priority": "High",
+        "extensions": {
+          "owner_team": "Cloud Security Engineering"
+        },
+        "rules": [
+          {
+            "rule_id": "1e9d5a37-8c14-4f62-9b48-4c73a1e5d301",
+            "suffix": "Admin Policy Attached [Splunk]",
+            "rule_type": "Splunk",
+            "data_source": "AWS CloudTrail",
+            "result_mode": "alert",
+            "priority_override": "Critical",
+            "query": "index=aws_cloudtrail sourcetype=\"aws:cloudtrail\" eventName IN (\"AttachUserPolicy\", \"AttachRolePolicy\", \"PutUserPolicy\", \"PutRolePolicy\")\n| where match('requestParameters.policyArn', \"(?i)AdministratorAccess|PowerUserAccess\")\n| table _time, awsRegion, userIdentity.arn, sourceIPAddress, eventName, requestParameters.policyArn, requestParameters.roleName, requestParameters.userName\n",
+            "released": true,
+            "has_run_active": true,
+            "extensions": {}
+          },
+          {
+            "rule_id": "6f4c2b85-0d73-4e91-a5c2-8b90d3f6a302",
+            "suffix": "IAM Inline Wildcard Policy [Sigma]",
+            "rule_type": "Sigma",
+            "data_source": "AWS CloudTrail",
+            "result_mode": "test",
+            "priority_override": "Medium",
+            "query": "title: AWS IAM Inline Policy With Wildcard Action\nlogsource:\n  product: aws\n  service: cloudtrail\ndetection:\n  selection:\n    eventSource: 'iam.amazonaws.com'\n    eventName:\n      - 'PutUserPolicy'\n      - 'PutRolePolicy'\n      - 'PutGroupPolicy'\n    requestParameters.policyDocument|contains: '\"Action\":\"*\"'\n  condition: selection\n",
+            "released": true,
+            "has_run_active": false,
+            "extensions": {
+              "target_backend": "XSIAM"
+            }
+          },
+          {
+            "rule_id": "3b7e91a4-2c58-4d19-9e63-8f14c2a7b303",
+            "suffix": "AWS Cross-Account Admin Role Assume [Sentinel]",
+            "rule_type": "Sentinel",
+            "data_source": "AWS CloudTrail",
+            "result_mode": "test",
+            "priority_override": "High",
+            "query": "AWSCloudTrail\n| where EventName in ('AttachRolePolicy', 'PutRolePolicy')\n| where RequestParameters has 'AdministratorAccess'\n| project TimeGenerated, UserIdentityArn, SourceIpAddress, EventName, RequestParameters",
+            "released": true,
+            "has_run_active": false,
+            "extensions": {}
+          }
+        ]
+      }
+    }
+  ],
+  "lint_rules": [
+    {
+      "code": "SYNTAX-ID-REQUIRED",
+      "name": "Identifier & Required Metadata Syntax",
+      "description": "Checks collection_id, title, rule_id identifier syntax and detects duplicate rule IDs.",
+      "default_severity": "error",
+      "scope": "collection",
+      "enabled": true
+    },
+    {
+      "code": "SYNTAX-SCHEDULE",
+      "name": "Cron & Relative Lookback Offset Syntax",
+      "description": "Validates 5-field cron syntax and relative lookback offsets (e.g., '-65m', '-5m', 'now').",
+      "default_severity": "error",
+      "scope": "schedule",
+      "enabled": true
+    },
+    {
+      "code": "SCHED-WINDOW-MISMATCH",
+      "name": "Cron Interval vs. Lookback Window Compatibility",
+      "description": "Warns when the lookback window (end_time - start_time) is shorter than the cron interval (creating blind spots) or excessively overlaps.",
+      "default_severity": "warning",
+      "scope": "schedule",
+      "enabled": true
+    },
+    {
+      "code": "SYNTAX-TAXONOMY",
+      "name": "Approved Field List Validation",
+      "description": "Ensures Category, Techniques, Priority, Rule Type, Data Source, and Result Mode match approved list values.",
+      "default_severity": "error",
+      "scope": "collection",
+      "enabled": true
+    },
+    {
+      "code": "SYNTAX-BACKEND-QUERY",
+      "name": "Backend Query & Sigma Syntax Validator",
+      "description": "Validates Sigma YAML structure (logsource, detection, condition) and SIEM query syntax (SPL, XQL, KQL, ES|QL).",
+      "default_severity": "error",
+      "scope": "query",
+      "enabled": true
+    }
+  ]
+}

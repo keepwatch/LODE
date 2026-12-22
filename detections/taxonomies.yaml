@@ -1,0 +1,148 @@
+# Approved field taxonomies for LODE.
+# Every approved-list field in the UI and Linter validates against this file.
+
+categories:
+  - value: "Initial Access (TA0001)"
+    tactic_id: "TA0001"
+    description: "Techniques used to gain an initial foothold within a network."
+  - value: "Execution (TA0002)"
+    tactic_id: "TA0002"
+    description: "Techniques that result in adversary-controlled code running on a local or remote system."
+  - value: "Persistence (TA0003)"
+    tactic_id: "TA0003"
+    description: "Techniques adversaries use to keep access across restarts and credential changes."
+  - value: "Privilege Escalation (TA0004)"
+    tactic_id: "TA0004"
+    description: "Techniques adversaries use to gain higher-level permissions on a system or network."
+  - value: "Defense Evasion (TA0005)"
+    tactic_id: "TA0005"
+    description: "Techniques adversaries use to avoid detection throughout their compromise."
+  - value: "Credential Access (TA0006)"
+    tactic_id: "TA0006"
+    description: "Techniques for stealing credentials like account names and passwords."
+  - value: "Discovery (TA0007)"
+    tactic_id: "TA0007"
+    description: "Techniques an adversary may use to gain knowledge about the system and internal network."
+  - value: "Lateral Movement (TA0008)"
+    tactic_id: "TA0008"
+    description: "Techniques that adversaries use to enter and control remote systems on a network."
+  - value: "Collection (TA0009)"
+    tactic_id: "TA0009"
+    description: "Techniques adversaries may use to gather information relevant to their objectives."
+  - value: "Command and Control (TA0011)"
+    tactic_id: "TA0011"
+    description: "Techniques that adversaries may use to communicate with systems under their control."
+  - value: "Exfiltration (TA0010)"
+    tactic_id: "TA0010"
+    description: "Techniques that adversaries may use to steal data from your network."
+  - value: "Impact (TA0040)"
+    tactic_id: "TA0040"
+    description: "Techniques that adversaries use to disrupt availability or compromise integrity."
+  - value: "Policy & Compliance"
+    tactic_id: "CUSTOM-POL"
+    description: "Non-ATT&CK operational, audit, or security policy violations."
+
+techniques:
+  - value: "T1003.001 - OS Credential Dumping: LSASS Memory"
+    tactic_ids: ["TA0006"]
+  - value: "T1003.003 - OS Credential Dumping: NTDS"
+    tactic_ids: ["TA0006"]
+  - value: "T1059.001 - Command and Scripting Interpreter: PowerShell"
+    tactic_ids: ["TA0002"]
+  - value: "T1059.003 - Command and Scripting Interpreter: Windows Command Shell"
+    tactic_ids: ["TA0002"]
+  - value: "T1078 - Valid Accounts"
+    tactic_ids: ["TA0001", "TA0003", "TA0004", "TA0005"]
+  - value: "T1078.004 - Valid Accounts: Cloud Accounts"
+    tactic_ids: ["TA0001", "TA0003", "TA0004", "TA0005"]
+  - value: "T1098 - Account Manipulation"
+    tactic_ids: ["TA0003", "TA0004"]
+  - value: "T1098.003 - Account Manipulation: Additional Cloud Roles"
+    tactic_ids: ["TA0003", "TA0004"]
+  - value: "T1110.003 - Brute Force: Password Spraying"
+    tactic_ids: ["TA0006"]
+  - value: "T1136.003 - Create Account: Cloud Account"
+    tactic_ids: ["TA0003"]
+  - value: "T1218.011 - System Binary Proxy Execution: Rundll32"
+    tactic_ids: ["TA0005"]
+  - value: "T1490 - Inhibit System Recovery"
+    tactic_ids: ["TA0040"]
+  - value: "T1486 - Data Encrypted for Impact"
+    tactic_ids: ["TA0040"]
+  - value: "T1528 - Steal Application Access Token"
+    tactic_ids: ["TA0006"]
+  - value: "T1550.001 - Use Alternate Authentication Material: Application Access Token"
+    tactic_ids: ["TA0005", "TA0008"]
+  - value: "T1562.001 - Impair Defenses: Disable or Modify Tools"
+    tactic_ids: ["TA0005"]
+  - value: "T1021.002 - Remote Services: SMB/Windows Admin Shares"
+    tactic_ids: ["TA0008"]
+  - value: "T1071.001 - Application Layer Protocol: Web Protocols"
+    tactic_ids: ["TA0011"]
+  - value: "T1567.002 - Exfiltration Over Web Service: Exfiltration to Cloud Storage"
+    tactic_ids: ["TA0010"]
+
+priorities:
+  - value: "Low"
+    description: "Informational or low-confidence signal; SLA 5 business days."
+  - value: "Medium"
+    description: "Moderate-confidence suspicious behavior; SLA 24 hours."
+  - value: "High"
+    description: "High-confidence threat behavior requiring same-shift triage; SLA 4 hours."
+  - value: "Critical"
+    description: "Active compromise or destructive threat requiring immediate escalation; SLA 30 minutes."
+
+rule_types:
+  - value: "Splunk"
+    language: "SPL"
+    description: "Splunk Enterprise / Splunk Cloud Search Processing Language."
+  - value: "Sigma"
+    language: "Sigma YAML"
+    description: "Vendor-agnostic Sigma rule converted to destination SIEM queries at execution."
+  - value: "XSIAM"
+    language: "XQL"
+    description: "Palo Alto Cortex XSIAM / XDR Query Language."
+  - value: "Sentinel"
+    language: "KQL"
+    description: "Microsoft Sentinel / Defender XDR Kusto Query Language."
+  - value: "Elastic"
+    language: "ES|QL"
+    description: "Elastic Security Query Language / Lucene."
+
+data_sources:
+  - value: "Sysmon Operational (Windows)"
+    category: "Endpoint"
+  - value: "Windows Security Event Log"
+    category: "Endpoint"
+  - value: "CrowdStrike Falcon FDR"
+    category: "EDR"
+  - value: "Cortex XDR Endpoint Telemetry"
+    category: "EDR"
+  - value: "Microsoft Defender for Endpoint"
+    category: "EDR"
+  - value: "Okta System Log"
+    category: "Identity"
+  - value: "Entra ID Sign-In & Audit Logs"
+    category: "Identity"
+  - value: "AWS CloudTrail"
+    category: "Cloud"
+  - value: "M365 Unified Audit Log"
+    category: "SaaS"
+  - value: "Palo Alto PAN-OS Traffic & Threat"
+    category: "Network"
+  - value: "Zscaler Web Proxy"
+    category: "Network"
+
+result_modes:
+  - value: "alert"
+    description: "Creates an active SOAR / Case Management alert for SOC triage (requires peer approval)."
+  - value: "correlate"
+    description: "Emits OCSF risk signal into correlation ledger without opening a standalone SOC ticket."
+  - value: "context"
+    description: "Appends enrichment context onto entity timelines in SOAR for analyst investigation."
+  - value: "forensic"
+    description: "Archives normalized OCSF + raw telemetry into long-term forensic preservation storage."
+  - value: "test"
+    description: "Executes on schedule in QA/shadow mode; suppresses production SOAR case creation."
+  - value: "disabled"
+    description: "Rule is inactive and skipped by the execution scheduler."

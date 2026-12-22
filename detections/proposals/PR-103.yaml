@@ -1,0 +1,77 @@
+proposal_id: PR-103
+collection_id: COL-002
+rule_id: c3a67d09-4e82-4b19-8f54-6a12e8c7b202
+action_summary: Result-mode change (c3a67d09-4e82-4b19-8f54-6a12e8c7b202) in COL-002
+required_role: peer
+trigger_reasons:
+- Setting previously running rule 'c3a67d09-4e82-4b19-8f54-6a12e8c7b202' from 'context'
+  to 'disabled' requires Peer Approval.
+submitted_by: devon.brooks
+created_at: '2026-12-22T13:05:00Z'
+status: pending
+github_pr_url: https://github.com/keepwatch/LODE/pulls
+github_proposal_url: https://github.com/keepwatch/LODE/issues/new?labels=lode-proposal%2Capproval%3Apeer&title=%5BLODE%5D+COL-002%3A+Suspicious+OAuth+Token+Grant+%26+Impossible+Travel&body=%23%23%23+LODE+Validated+Change+Proposal%0A-+%2A%2ACollection+ID%2A%2A%3A+%60COL-002%60%0A-+%2A%2ATarget+File%2A%2A%3A+%60detections%2Fcollections%2FCOL-002-suspicious-oauth-token-grant-impossible-travel.yaml%60%0A-+%2A%2AConditional+Approval+Tier%2A%2A%3A+%2A%2APeer+Approval+Required+%28Result-Mode+Gate%29%2A%2A+%28%60approval%3Apeer%60%29%0A-+Setting+previously+running+rule+%27c3a67d09-4e82-4b19-8f54-6a12e8c7b202%27+from+%27context%27+to+%27disabled%27+requires+Peer+Approval.%0A%0A%60%60%60yaml%0Acollection_id%3A+COL-002%0Atitle%3A+Suspicious+OAuth+Token+Grant+%26+Impossible+Travel%0Adescription%3A+Identifies+high-risk+OAuth+application+token+grants+or+sign-in+sessions%0A++originating+from+anomalous+ASNs+following+a+recent+interactive+login.%0Aanalyst_instructions%3A+%271.+Inspect+the+OAuth+client+application+ID%2C+publisher+verification%0A++state%2C+and+requested+scopes+%28e.g.%2C+Mail.ReadWrite%2C+Files.ReadWrite.All%29.%0A%0A++2.+Compare+source+IP+ASN+and+device+fingerprint+against+the+user%27%27s+30-day+baseline.%0A%0A++3.+Contact+the+user+out-of-band+to+verify+consent%3B+if+unverified%2C+revoke+refresh%0A++tokens+and+disable+the+OAuth+grant.%0A%0A++%27%0Acron_pattern%3A+0+%2A+%2A+%2A+%2A%0Astart_time%3A+-65m%0Aend_time%3A+-5m%0Acategory%3A+Credential+Access+%28TA0006%29%0Atechniques%3A%0A-+T1528+-+Steal+Application+Access+Token%0A-+%27T1078.004+-+Valid+Accounts%3A+Cloud+Accounts%27%0Apriority%3A+High%0Aextensions%3A%0A++owner_team%3A+Identity+%26+SaaS+Detection%0Arules%3A%0A-+rule_id%3A+8b1e4c62-9f05-4d38-a2c7-3e51b9d4f201%0A++suffix%3A+High-Privilege+OAuth+Consent+%5BSentinel%5D%0A++rule_type%3A+Sentinel%0A++data_source%3A+Entra+ID+Sign-In+%26+Audit+Logs%0A++result_mode%3A+alert%0A++priority_override%3A+null%0A++query%3A+%27AuditLogs%0A%0A++++%7C+where+OperationName+%3D%3D+%22Consent+to+application%22%0A%0A++++%7C+extend+AppId+%3D+tostring%28TargetResources%5B0%5D.id%29%2C+ModifiedProps+%3D+TargetResources%5B0%5D.modifiedProperties%0A%0A++++%7C+where+tostring%28ModifiedProps%29+has_any+%28%22Mail.ReadWrite%22%2C+%22Directory.ReadWrite.All%22%2C%0A++++%22Files.ReadWrite.All%22%29%0A%0A++++%7C+project+TimeGenerated%2C+InitiatedByUser+%3D+tostring%28InitiatedBy.user.userPrincipalName%29%2C%0A++++IpAddress+%3D+tostring%28InitiatedBy.user.ipAddress%29%2C+AppId%0A%0A++++%27%0A++released%3A+true%0A++has_run_active%3A+true%0A++extensions%3A+%7B%7D%0A-+rule_id%3A+c3a67d09-4e82-4b19-8f54-6a12e8c7b202%0A++suffix%3A+Okta+Session+ASN+Jump+%5BSplunk%5D%0A++rule_type%3A+Splunk%0A++data_source%3A+Okta+System+Log%0A++result_mode%3A+disabled%0A++priority_override%3A+Medium%0A++query%3A+%27index%3Dokta+eventType%3D%22user.session.start%22+outcome.result%3D%22SUCCESS%22%0A%0A++++%7C+stats+dc%28securityContext.asNumber%29+as+distinct_asns+values%28client.ipAddress%29%0A++++as+src_ips+values%28client.geographicalContext.country%29+as+countries+by+actor.alternateId%0A%0A++++%7C+where+distinct_asns+%3E+1+AND+mvcount%28countries%29+%3E+1%0A%0A++++%27%0A++released%3A+true%0A++has_run_active%3A+true%0A++extensions%3A+%7B%7D%0A%60%60%60%0A
+after_collection:
+  collection_id: COL-002
+  title: Suspicious OAuth Token Grant & Impossible Travel
+  description: Identifies high-risk OAuth application token grants or sign-in sessions
+    originating from anomalous ASNs following a recent interactive login.
+  analyst_instructions: '1. Inspect the OAuth client application ID, publisher verification
+    state, and requested scopes (e.g., Mail.ReadWrite, Files.ReadWrite.All).
+
+    2. Compare source IP ASN and device fingerprint against the user''s 30-day baseline.
+
+    3. Contact the user out-of-band to verify consent; if unverified, revoke refresh
+    tokens and disable the OAuth grant.
+
+    '
+  cron_pattern: 0 * * * *
+  start_time: -65m
+  end_time: -5m
+  category: Credential Access (TA0006)
+  techniques:
+  - T1528 - Steal Application Access Token
+  - 'T1078.004 - Valid Accounts: Cloud Accounts'
+  priority: High
+  extensions:
+    owner_team: Identity & SaaS Detection
+  rules:
+  - rule_id: 8b1e4c62-9f05-4d38-a2c7-3e51b9d4f201
+    suffix: High-Privilege OAuth Consent [Sentinel]
+    rule_type: Sentinel
+    data_source: Entra ID Sign-In & Audit Logs
+    result_mode: alert
+    priority_override: null
+    query: 'AuditLogs
+
+      | where OperationName == "Consent to application"
+
+      | extend AppId = tostring(TargetResources[0].id), ModifiedProps = TargetResources[0].modifiedProperties
+
+      | where tostring(ModifiedProps) has_any ("Mail.ReadWrite", "Directory.ReadWrite.All",
+      "Files.ReadWrite.All")
+
+      | project TimeGenerated, InitiatedByUser = tostring(InitiatedBy.user.userPrincipalName),
+      IpAddress = tostring(InitiatedBy.user.ipAddress), AppId
+
+      '
+    released: true
+    has_run_active: true
+    extensions: {}
+  - rule_id: c3a67d09-4e82-4b19-8f54-6a12e8c7b202
+    suffix: Okta Session ASN Jump [Splunk]
+    rule_type: Splunk
+    data_source: Okta System Log
+    result_mode: disabled
+    priority_override: Medium
+    query: 'index=okta eventType="user.session.start" outcome.result="SUCCESS"
+
+      | stats dc(securityContext.asNumber) as distinct_asns values(client.ipAddress)
+      as src_ips values(client.geographicalContext.country) as countries by actor.alternateId
+
+      | where distinct_asns > 1 AND mvcount(countries) > 1
+
+      '
+    released: true
+    has_run_active: true
+    extensions: {}

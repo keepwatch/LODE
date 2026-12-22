@@ -1,0 +1,44 @@
+collection_id: "COL-004"
+title: "Encoded PowerShell Web Cradle & C2 Beaconing"
+description: "Detects obfuscated or Base64-encoded PowerShell execution invoking web download cradles (DownloadString, Invoke-WebRequest, Net.WebClient) from non-standard parent processes."
+analyst_instructions: |
+  1. Decode the Base64 payload (-enc / -EncodedCommand) and extract target URLs or domains.
+  2. Check proxy/firewall telemetry for outbound connections from the host to the extracted destination.
+  3. Inspect parent process tree (e.g., WINWORD.EXE, EXCEL.EXE, wmiprvse.exe) to determine initial vector.
+cron_pattern: "0 * * * *"
+start_time: "-30m"
+end_time: "now"
+category: "Execution (TA0002)"
+techniques:
+  - "T1059.001 - Command and Scripting Interpreter: PowerShell"
+  - "T1071.001 - Application Layer Protocol: Web Protocols"
+priority: "High"
+extensions:
+  owner_team: "Endpoint Detection Engineering"
+  notes: "Intentional lookback window example (-30m on a 60m cron) demonstrating LODE's cron-vs-window mismatch warn linter."
+rules:
+  - rule_id: "9a3f7e18-5b61-4c24-8d09-1f45e2b8c401"
+    suffix: "Encoded Cradle Execution [XSIAM]"
+    rule_type: "XSIAM"
+    data_source: "Cortex XDR Endpoint Telemetry"
+    result_mode: "alert"
+    priority_override: null
+    released: true
+    has_run_active: true
+    query: |
+      dataset = xdr_data
+      | filter event_type = ENUM.PROCESS and action_process_image_name ~= "(?i)powershell\.exe|pwsh\.exe"
+      | filter action_process_image_command_line ~= "(?i)(-enc|-encodedcommand|downloadstring|net\.webclient)"
+      | fields _time, agent_hostname, actor_primary_username, actor_process_image_name, action_process_image_command_line
+  - rule_id: "2c8b1d54-7a39-4e68-b1f3-5d07a9c4e402"
+    suffix: "Proxy PowerShell User-Agent [Elastic]"
+    rule_type: "Elastic"
+    data_source: "Zscaler Web Proxy"
+    result_mode: "forensic"
+    priority_override: "Low"
+    released: true
+    has_run_active: true
+    query: |
+      FROM logs-zscaler*
+      | WHERE user_agent.original LIKE "*WindowsPowerShell*" OR url.original LIKE "*.ps1*"
+      | KEEP @timestamp, source.ip, user.name, destination.domain, url.original, user_agent.original
