@@ -95,11 +95,17 @@ jobs:
           state = res["review_state"]
           desc = res["description"][:138]
 
-          # Ensure conditional approval label matches diff
+          # Ensure conditional approval label matches diff via REST API
           for old_lbl in ("approval:manager", "approval:peer", "approval:auto-merge"):
               if old_lbl != label:
-                  subprocess.run(["gh", "pr", "edit", pr_num, "--remove-label", old_lbl], capture_output=True)
-          subprocess.run(["gh", "pr", "edit", pr_num, "--add-label", label], capture_output=True)
+                  subprocess.run(
+                      ["gh", "api", "-X", "DELETE", f"repos/{repo}/issues/{pr_num}/labels/{old_lbl}"],
+                      capture_output=True,
+                  )
+          subprocess.run(
+              ["gh", "api", "-X", "POST", f"repos/{repo}/issues/{pr_num}/labels", "-f", f"labels[]={label}"],
+              capture_output=True,
+          )
 
           subprocess.run([
               "gh", "api", "-X", "POST", f"repos/{repo}/statuses/{sha}",

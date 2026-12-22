@@ -189,33 +189,80 @@ jobs:
               f"Submitted via LODE Zero-Token Proposal URL by @{author} (from #{issue_num}).\n\n"
               f"**Conditional Approval Gate**: `{label}`\n{reason_md}{pr_summary}"
           )
-          pr_url = subprocess.check_output([
-              "gh", "pr", "create",
-              "--base", default_branch,
-              "--head", branch,
-              "--title", title,
-              "--body", pr_body,
-              "--label", label,
-          ], text=True).strip()
+          # Create PR via REST API (avoids GraphQL createPullRequest integration quirks)
+          create_res = subprocess.run(
+              [
+                  "gh", "api", "-X", "POST", f"repos/{repo}/pulls",
+                  "-f", f"title={title}",
+                  "-f", f"head={branch}",
+                  "-f", f"base={default_branch}",
+                  "-f", f"body={pr_body}",
+              ],
+              text=True,
+              capture_output=True,
+          )
+          if create_res.returncode != 0:
+              err_text = (create_res.stderr or create_res.stdout).strip()
+              # Check if PR already exists for this branch
+              existing_prs_out = subprocess.check_output(
+                  ["gh", "api", f"repos/{repo}/pulls?state=open&head={repo.split('/')[0]}:{branch}"],
+                  text=True,
+              )
+              existing_prs = json.loads(existing_prs_out)
+              if existing_prs:
+                  pr_data = existing_prs[0]
+              else:
+                  subprocess.run(
+                      ["gh", "issue", "comment", issue_num, "--body", f"LODE Proposal Bot could not open PR via REST API: `{err_text}`"],
+                      check=False,
+                  )
+                  raise SystemExit(f"REST PR creation failed: {err_text}")
+          else:
+              pr_data = json.loads(create_res.stdout)
+
+          pr_url = pr_data["html_url"]
+          pr_num = str(pr_data["number"])
+
+          # Apply label via REST API
+          subprocess.run(
+              [
+                  "gh", "api", "-X", "POST", f"repos/{repo}/issues/{pr_num}/labels",
+                  "-f", f"labels[]={label}",
+              ],
+              check=False,
+          )
 
           post_status(head_sha, "lode/lint-and-test", "success", "Proposal YAML validated cleanly against LODE linter.", pr_url)
 
           merged = "false"
           if label == "approval:auto-merge" and auto_merge_allowed:
               post_status(head_sha, "lode/conditional-approval-gate", "success", "Direct edit — auto-merging.", pr_url)
-              pr_num = pr_url.rstrip("/").split("/")[-1]
-              merge_res = subprocess.run(["gh", "pr", "merge", pr_num, "--squash", "--delete-branch"], capture_output=True, text=True)
+              merge_res = subprocess.run(
+                  [
+                      "gh", "api", "-X", "PUT", f"repos/{repo}/pulls/{pr_num}/merge",
+                      "-f", "merge_method=squash",
+                  ],
+                  capture_output=True,
+                  text=True,
+              )
               if merge_res.returncode == 0:
                   merged = "true"
                   note = f"Opened and auto-merged Pull Request {pr_url} (`{label}`)."
+                  subprocess.run(["gh", "api", "-X", "DELETE", f"repos/{repo}/git/refs/heads/{branch}"], check=False)
               else:
-                  note = f"Opened Pull Request {pr_url} (`{label}`). Auto-merge could not run automatically: {merge_res.stderr.strip()}"
+                  note = f"Opened Pull Request {pr_url} (`{label}`). Auto-merge could not run automatically: {(merge_res.stderr or merge_res.stdout).strip()}"
           else:
               post_status(head_sha, "lode/conditional-approval-gate", "pending", f"Awaiting {role} approval on GitHub PR.", pr_url)
               note = f"Opened Pull Request {pr_url} (`{label}`) — awaiting **{role}** review on GitHub."
 
-          subprocess.run(["gh", "issue", "comment", issue_num, "--body", note], check=True)
-          subprocess.run(["gh", "issue", "close", issue_num], check=True)
+          subprocess.run(
+              ["gh", "api", "-X", "POST", f"repos/{repo}/issues/{issue_num}/comments", "-f", f"body={note}"],
+              check=True,
+          )
+          subprocess.run(
+              ["gh", "api", "-X", "PATCH", f"repos/{repo}/issues/{issue_num}", "-f", "state=closed"],
+              check=True,
+          )
 
           with open(gh_output, "a", encoding="utf-8") as fh:
               fh.write(f"merged={merged}\npr_url={pr_url}\n")
