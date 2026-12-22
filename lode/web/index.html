@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>LODE — Library of Detection Engineering</title>
-  <meta name="description" content="Centralized multi-SIEM detection rule metadata, pre-CI syntax linting, conditional GitHub PR review queue, zero-token PR URL launcher, flat joined search/export, and OCSF output orchestration." />
+  <meta name="description" content="Centralized multi-SIEM detection rule metadata, pre-CI syntax linting, live GitHub PR review queue, zero-token PR URL launcher, flat joined search/export, and OCSF output orchestration." />
   <link rel="stylesheet" href="/static/styles.css" />
 </head>
 <body>
@@ -22,15 +22,21 @@
           Detection Library <span id="badge-rules-count" class="count-pill">0</span>
         </button>
         <button id="tab-editor" class="nav-tab" type="button" data-tab="editor">
-          Collection &amp; Rule Editor
+          Collection &amp; Rule Editor <span id="editor-dirty-dot" class="dirty-dot hidden" title="Unsaved changes in progress"></span>
+        </button>
+        <button id="tab-linter" class="nav-tab" type="button" data-tab="linter">
+          Linter
+        </button>
+        <button id="tab-taxonomies" class="nav-tab" type="button" data-tab="taxonomies">
+          Field Lists &amp; Settings <span id="taxonomy-dirty-dot" class="dirty-dot hidden" title="Unsaved field list or settings changes"></span>
         </button>
         <button id="tab-pipeline" class="nav-tab" type="button" data-tab="pipeline">
-          Extensible Linter &amp; OCSF Pipeline
+          OCSF Pipeline Demo
         </button>
       </nav>
 
       <div style="display:flex; align-items:center; gap:0.5rem;">
-        <button id="btn-open-review-queue" class="btn" type="button" title="View pending changes awaiting Peer or Manager review in GitHub">
+        <button id="btn-open-review-queue" class="btn" type="button" title="View live open Pull Requests on GitHub">
           <span>Pending GitHub Reviews</span>
           <span id="badge-pending-reviews" class="count-pill warn">0</span>
         </button>
@@ -39,15 +45,26 @@
   </header>
 
   <main class="workspace">
+    <!-- GLOBAL RED UNSAVED CHANGES WARNING BANNER -->
+    <div id="unsaved-warning-banner" class="unsaved-banner hidden" role="alert">
+      <div id="unsaved-warning-text">
+        <strong>Change in Progress (Unsaved)</strong> — Your edits are not saved until you propose the change to GitHub.
+      </div>
+      <div style="display:flex; gap:0.45rem; flex-wrap:wrap;">
+        <button id="btn-return-to-draft" class="btn btn-sm" type="button">Return to Draft</button>
+        <button id="btn-discard-draft" class="btn btn-sm btn-danger" type="button">Discard Changes</button>
+      </div>
+    </div>
+
     <!-- VIEW 1: DETECTION LIBRARY (JOINED FLAT SEARCH & EXPORT) -->
     <section id="view-library" class="panel">
       <div class="panel-header">
         <div>
-          <h2 class="panel-title">Joined Detection Library (Collection Metadata Flattened onto Each GUID Rule)</h2>
+          <h2 class="panel-title">Joined Detection Library</h2>
         </div>
         <div style="display:flex; gap:0.5rem; flex-wrap:wrap;">
           <button id="btn-open-export" class="btn" type="button">Export CSV / JSON</button>
-          <button id="btn-new-collection" class="btn btn-primary" type="button">+ New Collection / Rule</button>
+          <button id="btn-new-collection" class="btn btn-primary" type="button">+ New Collection</button>
         </div>
       </div>
 
@@ -58,7 +75,7 @@
               id="global-search-input"
               class="input"
               type="search"
-              placeholder="Free-text search across entire library (title, rule GUID, SPL/Sigma/XQL query, ATT&CK technique, instructions)..."
+              placeholder="Free-text search across entire library (title, ID, SPL/Sigma/XQL query, ATT&CK technique, instructions)..."
             />
           </div>
           <div class="field-filter-adder">
@@ -82,7 +99,7 @@
         <table class="rules-table">
           <thead>
             <tr>
-              <th>Rule GUID / Collection</th>
+              <th>Rule ID / Collection ID</th>
               <th>Computed Alert Name (Title + Suffix)</th>
               <th>Backend</th>
               <th>Result Mode</th>
@@ -106,7 +123,7 @@
             <h2 id="editor-heading" class="panel-title">Edit Rule Collection</h2>
             <div style="display:flex; gap:0.45rem; align-items:center; flex-wrap:wrap;">
               <label for="editor-collection-switcher" style="font-size:12px; color:var(--text-secondary);">Load Collection:</label>
-              <select id="editor-collection-switcher" class="select" style="width:auto;"></select>
+              <select id="editor-collection-switcher" class="select" style="width:auto; max-width:340px;"></select>
               <button id="btn-editor-fresh" class="btn btn-sm" type="button">+ Blank Collection</button>
             </div>
           </div>
@@ -115,7 +132,10 @@
             <div class="form-grid-2">
               <div class="field-group">
                 <label class="field-label" for="ed-collection-id">Collection ID</label>
-                <input id="ed-collection-id" class="input mono" type="text" placeholder="COL-006" />
+                <div class="input-readonly-wrap">
+                  <input id="ed-collection-id" class="input mono" type="text" readonly />
+                  <button id="btn-copy-collection-id" class="btn btn-sm" type="button" title="Copy Collection ID">Copy</button>
+                </div>
               </div>
               <div class="field-group">
                 <label class="field-label" for="ed-title">Collection Title</label>
@@ -125,46 +145,37 @@
 
             <div class="form-grid-2">
               <div class="field-group">
-                <span class="field-label">Category (ATT&amp;CK Tactic) <em>Approved List</em></span>
+                <span class="field-label">Category (ATT&amp;CK Tactic)</span>
                 <button id="picker-category" class="picker-trigger" type="button"></button>
               </div>
               <div class="field-group">
-                <span class="field-label">Collection Priority <em>Approved List</em></span>
+                <span class="field-label">Collection Priority</span>
                 <button id="picker-priority" class="picker-trigger" type="button"></button>
               </div>
             </div>
 
             <div class="field-group">
-              <span class="field-label">ATT&amp;CK Techniques (Multi-Select) <em>Approved List</em></span>
+              <span class="field-label">ATT&amp;CK Techniques (Multi-Select)</span>
               <button id="picker-techniques" class="picker-trigger" type="button"></button>
             </div>
 
-            <div class="form-grid-3" style="padding:0.75rem; background:var(--bg-subtle); border-radius:var(--radius-sm);">
-              <div class="field-group">
-                <label class="field-label" for="ed-cron">Cron Pattern</label>
-                <input id="ed-cron" class="input mono" type="text" placeholder="*/15 * * * *" />
-                <div class="preset-row">
-                  <button type="button" class="preset-chip" data-set-cron="*/15 * * * *">*/15 * * * *</button>
-                  <button type="button" class="preset-chip" data-set-cron="0 * * * *">0 * * * * (60m)</button>
-                  <button type="button" class="preset-chip" data-set-cron="0 */6 * * *">0 */6 * * *</button>
-                </div>
+            <div style="padding:0.75rem; background:var(--bg-subtle); border-radius:var(--radius-sm); display:flex; flex-direction:column; gap:0.5rem;">
+              <div style="display:flex; flex-wrap:wrap; justify-content:space-between; gap:0.4rem; align-items:center;">
+                <span style="font-size:12px; font-weight:600; color:var(--text-secondary);">Collection Schedule &amp; Lookback Window</span>
+                <span style="font-size:11.5px; color:var(--text-muted);">Default: hourly <code>0 * * * *</code> with <code>-75m</code> to <code>-15m</code> lookback for ingestion delay</span>
               </div>
-              <div class="field-group">
-                <label class="field-label" for="ed-start-time">Start Time (Relative Offset)</label>
-                <input id="ed-start-time" class="input mono" type="text" placeholder="-20m" />
-                <div class="preset-row">
-                  <button type="button" class="preset-chip" data-set-start="-20m">-20m</button>
-                  <button type="button" class="preset-chip" data-set-start="-30m">-30m</button>
-                  <button type="button" class="preset-chip" data-set-start="-65m">-65m</button>
-                  <button type="button" class="preset-chip" data-set-start="-6h">-6h</button>
+              <div class="form-grid-3">
+                <div class="field-group">
+                  <label class="field-label" for="ed-cron">Cron Pattern</label>
+                  <input id="ed-cron" class="input mono" type="text" placeholder="0 * * * *" />
                 </div>
-              </div>
-              <div class="field-group">
-                <label class="field-label" for="ed-end-time">End Time (Relative Offset)</label>
-                <input id="ed-end-time" class="input mono" type="text" placeholder="-5m or now" />
-                <div class="preset-row">
-                  <button type="button" class="preset-chip" data-set-end="now">now</button>
-                  <button type="button" class="preset-chip" data-set-end="-5m">-5m</button>
+                <div class="field-group">
+                  <label class="field-label" for="ed-start-time">Start Time (Relative Offset)</label>
+                  <input id="ed-start-time" class="input mono" type="text" placeholder="-75m" />
+                </div>
+                <div class="field-group">
+                  <label class="field-label" for="ed-end-time">End Time (Relative Offset)</label>
+                  <input id="ed-end-time" class="input mono" type="text" placeholder="-15m" />
                 </div>
               </div>
             </div>
@@ -172,18 +183,18 @@
             <div class="form-grid-2">
               <div class="field-group">
                 <label class="field-label" for="ed-description">Description</label>
-                <textarea id="ed-description" class="textarea" rows="3"></textarea>
+                <textarea id="ed-description" class="textarea" rows="3" placeholder="Describe the threat behavior detected by this collection..."></textarea>
               </div>
               <div class="field-group">
                 <label class="field-label" for="ed-instructions">Analyst Instructions</label>
-                <textarea id="ed-instructions" class="textarea" rows="3"></textarea>
+                <textarea id="ed-instructions" class="textarea" rows="3" placeholder="Triage steps, containment guidance, and escalation criteria..."></textarea>
               </div>
             </div>
 
             <div style="border-top:1px solid var(--border-subtle); padding-top:0.9rem;">
               <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:0.75rem;">
-                <h3 style="margin:0; font-size:13.5px;">Platform Rules in Collection (UUIDv4 GUIDs)</h3>
-                <button id="btn-add-rule-card" class="btn btn-sm btn-primary" type="button">+ Add Platform Rule (New GUID)</button>
+                <h3 style="margin:0; font-size:13.5px;">Platform Rules</h3>
+                <button id="btn-add-rule-card" class="btn btn-sm btn-primary" type="button">Add Rule</button>
               </div>
               <div id="editor-rules-container" style="display:flex; flex-direction:column; gap:0.9rem;"></div>
             </div>
@@ -191,9 +202,9 @@
         </div>
 
         <!-- LIVE PRE-CI LINT, CONDITIONAL APPROVAL CLASSIFIER & ZERO-TOKEN GITHUB URL LAUNCHER -->
-        <aside class="panel">
+        <aside class="panel" style="position:sticky; top:68px;">
           <div class="panel-header">
-            <h3 class="panel-title">Pre-CI Linter &amp; GitHub PR Launcher</h3>
+            <h3 class="panel-title">Pre-CI Linter &amp; GitHub Proposal</h3>
           </div>
           <div class="panel-body">
             <div id="live-approval-preview" class="lint-card"></div>
@@ -201,9 +212,12 @@
             <div id="live-lint-issues" style="display:flex; flex-direction:column; gap:0.5rem; margin-bottom:0.85rem;"></div>
 
             <div style="border-top:1px solid var(--border-subtle); padding-top:0.85rem; display:flex; flex-direction:column; gap:0.55rem;">
-              <div style="font-size:12px; font-weight:600; color:var(--text-secondary);">Submit Without Direct Repo Write Access</div>
+              <div style="font-size:12px; font-weight:600; color:var(--text-secondary);">Submit Change to GitHub</div>
               <div style="font-size:11.5px; color:var(--text-muted);">
-                Constructs a pre-filled GitHub URL carrying your validated YAML and conditional approval label—no personal API tokens or per-user write grants required.
+                Opens a pre-filled proposal on GitHub carrying your validated YAML. GitHub Actions creates the branch and Pull Request automatically—no personal API token needed.
+              </div>
+              <div id="url-length-warning" class="lint-card lint-warn hidden" style="margin:0; font-size:11.5px; padding:0.5rem 0.65rem;">
+                Payload exceeds ~6.5 KB safe URL length. Use <strong>Copy Validated YAML</strong> and paste into the GitHub editor if the browser truncates the link.
               </div>
               <a id="btn-gh-proposal-url" class="btn btn-primary" href="#" target="_blank" rel="noopener" style="justify-content:center; text-decoration:none;">
                 1-Click GitHub Proposal &rarr; Auto-Branch/PR &#8599;
@@ -213,7 +227,7 @@
               </a>
               <div style="display:flex; gap:0.45rem;">
                 <button id="btn-copy-yaml" class="btn btn-sm" type="button" style="flex:1; justify-content:center;">Copy Validated YAML</button>
-                <button id="btn-save-local" class="btn btn-sm" type="button" style="flex:1; justify-content:center;">Apply in Demo State</button>
+                <button id="btn-save-local" class="btn btn-sm hidden" type="button" style="flex:1; justify-content:center;">Save to Local API</button>
               </div>
             </div>
           </div>
@@ -221,89 +235,140 @@
       </div>
     </section>
 
-    <!-- VIEW 3: EXTENSIBLE LINT ENGINE & BACKEND OCSF EXECUTION -->
-    <section id="view-pipeline" class="hidden" style="display:flex; flex-direction:column; gap:1.1rem;">
+    <!-- VIEW 3: DEDICATED LINTER TAB -->
+    <section id="view-linter" class="hidden" style="display:flex; flex-direction:column; gap:1.1rem;">
       <div class="panel">
         <div class="panel-header">
-          <h2 class="panel-title">Backend Execution Simulator: Sigma Conversion &rarr; SIEM Job &rarr; OCSF v1.1 &rarr; SOAR Mode Handler</h2>
+          <div>
+            <h2 class="panel-title">Registered Lint Rules</h2>
+            <div style="font-size:12px; color:var(--text-muted);">
+              Inspect every built-in and plugin linter (query, schedule, taxonomy, and multi-property metadata checks) and jump straight to its source in GitHub.
+            </div>
+          </div>
+          <div style="display:flex; gap:0.5rem; flex-wrap:wrap;">
+            <a id="link-browse-lint-engine" class="btn btn-sm" href="https://github.com/keepwatch/LODE/tree/main/lode/linting" target="_blank" rel="noopener" style="text-decoration:none;">
+              Browse Lint Engine on GitHub (lode/linting/) &#8599;
+            </a>
+            <a id="link-new-lint-plugin" class="btn btn-sm btn-primary" href="#" target="_blank" rel="noopener" style="text-decoration:none;">
+              + Propose New Python Linter in GitHub &#8599;
+            </a>
+          </div>
+        </div>
+        <div id="lint-rules-directory" class="panel-body"></div>
+      </div>
+
+      <div class="panel">
+        <div class="panel-header">
+          <div>
+            <h2 class="panel-title">Library-Wide Lint Status</h2>
+            <div style="font-size:12px; color:var(--text-muted);">
+              Live diagnostics across all collections currently loaded from the repository.
+            </div>
+          </div>
+          <span id="library-lint-totals" style="font-size:12px; font-weight:600; color:var(--text-secondary);"></span>
+        </div>
+        <div class="table-scroll">
+          <table class="rules-table">
+            <thead>
+              <tr>
+                <th>Collection ID / Title</th>
+                <th>Status</th>
+                <th>Errors</th>
+                <th>Warnings</th>
+                <th>Diagnostics</th>
+                <th>Actions</th>
+              </tr>
+            </thead>
+            <tbody id="library-lint-tbody"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- VIEW 4: FIELD LISTS & SETTINGS (TAXONOMIES, RESULT MODE DEFS & GOVERNANCE) -->
+    <section id="view-taxonomies" class="hidden panel">
+      <div class="panel-header">
+        <div>
+          <h2 class="panel-title">Field Lists &amp; Settings</h2>
+          <div style="font-size:12px; color:var(--text-muted);">
+            Update categories, priorities, ATT&amp;CK techniques, rule type backends, result mode definitions, data sources, and reviewer governance. Changes take effect immediately in this session until proposed via GitHub PR.
+          </div>
+        </div>
+        <div style="display:flex; gap:0.5rem; flex-wrap:wrap;">
+          <a id="btn-tax-edit-github" class="btn btn-sm" href="https://github.com/keepwatch/LODE/edit/main/detections/taxonomies.yaml" target="_blank" rel="noopener" style="text-decoration:none;">
+            Edit File Directly on GitHub &#8599;
+          </a>
+          <button id="btn-tax-save-local" class="btn btn-sm hidden" type="button">Save to Local API</button>
+          <a id="btn-tax-propose-pr" class="btn btn-sm btn-primary" href="#" target="_blank" rel="noopener" style="text-decoration:none;">
+            1-Click GitHub Proposal &rarr; Update via PR &#8599;
+          </a>
+        </div>
+      </div>
+
+      <div id="tax-subtabs" class="subtabs">
+        <button type="button" class="subtab-btn active" data-tax-section="categories">Categories</button>
+        <button type="button" class="subtab-btn" data-tax-section="priorities">Priorities</button>
+        <button type="button" class="subtab-btn" data-tax-section="techniques">ATT&amp;CK Techniques</button>
+        <button type="button" class="subtab-btn" data-tax-section="rule_types">Rule Type Backends</button>
+        <button type="button" class="subtab-btn" data-tax-section="result_modes">Result Modes &amp; Definitions</button>
+        <button type="button" class="subtab-btn" data-tax-section="data_sources">Data Sources</button>
+        <button type="button" class="subtab-btn" data-tax-section="governance">User Levels &amp; Reviewer Governance</button>
+      </div>
+
+      <div id="tax-panel-body" class="panel-body"></div>
+    </section>
+
+    <!-- VIEW 5: DEDICATED OCSF PIPELINE DEMO TAB -->
+    <section id="view-pipeline" class="hidden" style="display:flex; flex-direction:column; gap:1rem;">
+      <div class="info-banner">
+        <strong>Execution Preview Simulator:</strong> Demonstrates how a detection rule compiles (for Sigma), runs against a destination SIEM backend, normalizes results to OCSF v1.1 (<code>class_uid: 2004</code>), and dispatches to a placeholder SOAR result-mode handler.
+      </div>
+      <div class="panel">
+        <div class="panel-header">
+          <h2 class="panel-title">Sigma Conversion &rarr; SIEM Job &rarr; OCSF v1.1 &rarr; SOAR Mode Handler</h2>
           <div style="display:flex; gap:0.5rem; align-items:center; flex-wrap:wrap;">
-            <select id="pipeline-rule-select" class="select" style="width:auto;"></select>
-            <select id="pipeline-sigma-target" class="select" style="width:auto;">
-              <option value="">Default Target Backend</option>
-              <option value="Splunk">Sigma &rarr; Splunk (SPL)</option>
-              <option value="XSIAM">Sigma &rarr; XSIAM (XQL)</option>
-              <option value="Sentinel">Sigma &rarr; Sentinel (KQL)</option>
-              <option value="Elastic">Sigma &rarr; Elastic (ES|QL)</option>
-            </select>
-            <button id="btn-run-pipeline" class="btn btn-primary" type="button">Execute Scheduled Pipeline</button>
+            <select id="pipeline-rule-select" class="select" style="width:auto; max-width:380px;"></select>
+            <select id="pipeline-sigma-target" class="select" style="width:auto;"></select>
+            <button id="btn-run-pipeline" class="btn btn-primary" type="button">Execute Preview Pipeline</button>
           </div>
         </div>
         <div id="pipeline-output-body" class="panel-body"></div>
       </div>
-
-      <div class="panel">
-        <div class="panel-header">
-          <h2 class="panel-title">Extensible Pre-CI Syntax Lint Rules (<code>@register_lint_rule</code>)</h2>
-        </div>
-        <div class="panel-body" style="display:flex; flex-direction:column; gap:0.9rem;">
-          <div style="padding:0.75rem; background:var(--bg-subtle); border-radius:var(--radius-sm); display:flex; flex-wrap:wrap; gap:0.55rem; align-items:flex-end;">
-            <div class="field-group" style="flex:1 1 160px;">
-              <label class="field-label" for="custom-lint-code">Custom Rule Code</label>
-              <input id="custom-lint-code" class="input mono" type="text" value="SYNTAX-NO-WILDCARD-INDEX" />
-            </div>
-            <div class="field-group" style="flex:0 0 135px;">
-              <label class="field-label" for="custom-lint-sev">Severity</label>
-              <select id="custom-lint-sev" class="select">
-                <option value="error">error (blocking)</option>
-                <option value="warning">warning</option>
-              </select>
-            </div>
-            <div class="field-group" style="flex:1 1 180px;">
-              <label class="field-label" for="custom-lint-regex">Disallowed Query Regex</label>
-              <input id="custom-lint-regex" class="input mono" type="text" value="index=\*" />
-            </div>
-            <div class="field-group" style="flex:2 1 240px;">
-              <label class="field-label" for="custom-lint-msg">Lint Message</label>
-              <input id="custom-lint-msg" class="input" type="text" value="Unbounded index=* is disallowed in scheduled rules." />
-            </div>
-            <button id="btn-register-custom-lint" class="btn btn-primary" type="button">+ Add Lint Rule</button>
-          </div>
-          <div id="lint-rules-directory"></div>
-        </div>
-      </div>
     </section>
   </main>
 
-  <!-- LIGHTWEIGHT PENDING GITHUB REVIEW QUEUE MODAL (POINTER TO GITHUB PRS) -->
+  <!-- LIVE GITHUB REVIEWS QUEUE MODAL (REAL OPEN PULL REQUESTS) -->
   <div id="review-queue-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
     <div class="modal-window wide">
       <div class="panel-header">
         <div>
-          <h3 class="panel-title">Pending GitHub Review Queue</h3>
+          <h3 class="panel-title">Pending GitHub Pull Request Reviews</h3>
           <div style="font-size:12px; color:var(--text-muted);">
-            Reviews happen directly in GitHub Pull Requests. This queue shows open items awaiting Peer or Manager sign-off.
+            Live open Pull Requests loaded directly from GitHub (<code id="review-queue-repo-label">keepwatch/LODE</code>). Reviews and approvals happen natively on GitHub.
           </div>
         </div>
-        <div style="display:flex; gap:0.45rem; align-items:center;">
+        <div style="display:flex; gap:0.45rem; align-items:center; flex-wrap:wrap;">
+          <button id="btn-refresh-reviews" class="btn btn-sm" type="button">Refresh from GitHub</button>
           <a id="gh-all-pulls-link" class="btn btn-sm btn-primary" href="https://github.com/keepwatch/LODE/pulls" target="_blank" rel="noopener" style="text-decoration:none;">
             Open All GitHub PRs &#8599;
           </a>
           <button id="review-queue-close-btn" class="btn btn-sm" type="button">Close</button>
         </div>
       </div>
+      <div id="review-queue-meta" style="padding:0.5rem 1.1rem; font-size:12px; color:var(--text-muted); border-bottom:1px solid var(--border-subtle); background:var(--bg-subtle);"></div>
       <div id="review-queue-list" class="panel-body" style="overflow-y:auto; display:flex; flex-direction:column; gap:0.65rem;"></div>
     </div>
   </div>
 
-  <!-- TYPE-TO-FILTER APPROVED LIST PICKER MODAL WINDOW -->
+  <!-- TYPE-TO-FILTER PICKER MODAL WINDOW -->
   <div id="picker-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
     <div class="modal-window">
       <div class="panel-header">
-        <h3 id="picker-modal-title" class="panel-title">Select Approved Value</h3>
+        <h3 id="picker-modal-title" class="panel-title">Select Value</h3>
         <button id="picker-close-btn" class="btn btn-sm" type="button">Close</button>
       </div>
       <div style="padding:0.75rem 1rem;">
-        <input id="picker-filter-input" class="input" type="search" placeholder="Type to filter approved options..." />
+        <input id="picker-filter-input" class="input" type="search" placeholder="Type to filter options..." />
         <div id="picker-match-meta" style="font-size:11.5px; color:var(--text-muted); margin-top:0.35rem;"></div>
       </div>
       <div id="picker-options-list" class="modal-list"></div>

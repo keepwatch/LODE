@@ -5,26 +5,49 @@
  */
 
 const GUID_RE = /^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/;
-const ID_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{2,47}$/;
 const ACTIVE_MODES = new Set(['alert', 'correlate', 'context', 'forensic']);
+const MAX_URL_QUERY_CHARS = 6500;
+const NEW_COLLECTION_OPTION = '__new__';
 
 const state = {
   staticMode: Boolean(window.__LODE_STATIC_BUNDLE__),
   githubRepo: 'keepwatch/LODE',
   taxonomies: {},
+  originalTaxonomies: {},
+  governance: {
+    solo_testing_mode: {
+      enabled: true,
+      active_role_for_keepwatch: 'manager',
+      allow_proposer_self_approval: true,
+    },
+    managers: ['keepwatch'],
+    peers: ['keepwatch'],
+    auto_merge_direct_edits: true,
+  },
+  originalGovernance: null,
+  taxonomiesDirty: false,
+  governanceDirty: false,
+  activeTaxSection: 'categories',
+  techSearchFilter: '',
   columns: [],
   collections: [],
-  proposals: [],
   liveGithubPrs: [],
-  customLintRules: [],
+  prsLastFetched: null,
+  prsFetchError: null,
   builtinLintMeta: [],
   searchQuery: '',
   fieldFilters: {},
   editingCollection: null,
   originalEditingCollection: null,
+  isNewCollection: false,
+  activeTab: 'library',
   pickerConfig: null,
   exportSelectedCols: new Set(),
 };
+
+function deepClone(obj) {
+  return JSON.parse(JSON.stringify(obj));
+}
 
 function generateGuid() {
   if (window.crypto && typeof window.crypto.randomUUID === 'function') {
@@ -51,7 +74,7 @@ function showToast(msg) {
   el.textContent = msg;
   el.classList.remove('hidden');
   clearTimeout(showToast._timer);
-  showToast._timer = setTimeout(() => el.classList.add('hidden'), 3600);
+  showToast._timer = setTimeout(() => el.classList.add('hidden'), 3800);
 }
 
 function escapeHtml(str) {
@@ -62,7 +85,114 @@ function escapeHtml(str) {
     .replace(/"/g, '&quot;');
 }
 
-/* ---------------- CLIENT-SIDE PRE-CI LINTER (SHARED BY STATIC & LIVE PREVIEW) ---------------- */
+function copyText(text, label = 'Copied to clipboard.') {
+  if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+    navigator.clipboard.writeText(text).then(() => showToast(label)).catch(() => showToast(label));
+  } else {
+    showToast(label);
+  }
+}
+
+/* ---------------- DIRTY STATE TRACKING & UNSAVED WARNING BANNER ---------------- */
+function isEditorDirty() {
+  if (!state.editingCollection) return false;
+  if (state.isNewCollection) {
+    const c = state.editingCollection;
+    return Boolean(
+      (c.title || '').trim() ||
+      (c.description || '').trim() ||
+      (c.analyst_instructions || '').trim() ||
+      (c.category || '').trim() ||
+      (c.techniques || []).length > 0 ||
+      (c.rules || []).length > 0 ||
+      c.cron_pattern !== '0 * * * *' ||
+      c.start_time !== '-75m' ||
+      c.end_time !== '-15m' ||
+      c.priority !== 'Medium'
+    );
+  }
+  if (!state.originalEditingCollection) return false;
+  return JSON.stringify(state.editingCollection) !== JSON.stringify(state.originalEditingCollection);
+}
+
+function hasAnyUnsavedChanges() {
+  return isEditorDirty() || state.taxonomiesDirty || state.governanceDirty;
+}
+
+function updateDirtyBanner() {
+  const edDirty = isEditorDirty();
+  const taxDirty = state.taxonomiesDirty || state.governanceDirty;
+  const anyDirty = edDirty || taxDirty;
+
+  document.getElementById('editor-dirty-dot').classList.toggle('hidden', !edDirty);
+  document.getElementById('taxonomy-dirty-dot').classList.toggle('hidden', !taxDirty);
+
+  const banner = document.getElementById('unsaved-warning-banner');
+  banner.classList.toggle('hidden', !anyDirty);
+  if (!anyDirty) return;
+
+  const parts = [];
+  if (edDirty) {
+    const target = state.isNewCollection
+      ? 'new collection draft'
+      : `collection ${state.editingCollection.collection_id}`;
+    parts.push(target);
+  }
+  if (taxDirty) {
+    parts.push('field lists / settings');
+  }
+  document.getElementById('unsaved-warning-text').innerHTML =
+    `<strong>Change in Progress (Unsaved)</strong> — Your edits to ${escapeHtml(parts.join(' and '))} are not saved until you propose the change to GitHub.`;
+}
+
+function confirmDiscardIfEditorDirty() {
+  if (!isEditorDirty()) return true;
+  return window.confirm(
+    'You have unsaved changes in the Collection & Rule Editor. Discard those in-progress edits?'
+  );
+}
+
+window.addEventListener('beforeunload', (e) => {
+  if (hasAnyUnsavedChanges()) {
+    e.preventDefault();
+    e.returnValue = '';
+  }
+});
+
+document.getElementById('btn-return-to-draft').addEventListener('click', () => {
+  if (isEditorDirty()) switchTab('editor');
+  else if (state.taxonomiesDirty || state.governanceDirty) switchTab('taxonomies');
+});
+
+document.getElementById('btn-discard-draft').addEventListener('click', () => {
+  if (!window.confirm('Discard all unsaved in-progress edits and restore saved repository state?')) {
+    return;
+  }
+  if (isEditorDirty()) {
+    if (state.isNewCollection) {
+      if (state.collections.length > 0) loadCollectionIntoEditor(state.collections[0].collection_id, true);
+      else initBlankCollectionInEditor(true);
+    } else if (state.originalEditingCollection) {
+      state.editingCollection = deepClone(state.originalEditingCollection);
+      syncEditorDomFromState();
+    }
+  }
+  if (state.taxonomiesDirty) {
+    state.taxonomies = deepClone(state.originalTaxonomies);
+    state.taxonomiesDirty = false;
+  }
+  if (state.governanceDirty) {
+    state.governance = deepClone(state.originalGovernance);
+    state.governanceDirty = false;
+  }
+  renderTaxonomiesPanel();
+  syncEditorDomFromState();
+  populatePipelineSigmaTargets();
+  updateDirtyBanner();
+  showToast('Discarded unsaved edits.');
+});
+
+/* ---------------- CLIENT-SIDE PRE-CI LINTER ---------------- */
 function parseOffsetMinutes(expr) {
   const s = String(expr || '').trim().toLowerCase();
   if (s === 'now' || s === '0' || s === '0m' || s === '0s') return 0;
@@ -143,15 +273,19 @@ function parseCronInterval(cron) {
   return { ok: true, interval: 10080 };
 }
 
+function getTaxonomySet(key) {
+  return new Set((state.taxonomies[key] || []).map((it) => it.value));
+}
+
 function runClientLint(col) {
   const issues = [];
-  if (!ID_RE.test(col.collection_id || '')) {
+  if (!GUID_RE.test(col.collection_id || '')) {
     issues.push({
       rule_code: 'SYNTAX-ID-REQUIRED',
       severity: 'error',
       field: 'collection_id',
       target_id: col.collection_id,
-      message: 'collection_id must be 3-48 alphanumeric/dash/underscore characters.',
+      message: `collection_id '${col.collection_id}' must be a valid GUID/UUID.`,
     });
   }
   if (!String(col.title || '').trim()) {
@@ -161,6 +295,15 @@ function runClientLint(col) {
       field: 'title',
       target_id: col.collection_id,
       message: 'Collection Title is required.',
+    });
+  }
+  if ((col.rules || []).length === 0) {
+    issues.push({
+      rule_code: 'SYNTAX-ID-REQUIRED',
+      severity: 'warning',
+      field: 'rules',
+      target_id: col.collection_id,
+      message: 'Collection currently has no platform rules.',
     });
   }
 
@@ -178,7 +321,7 @@ function runClientLint(col) {
         severity: 'error',
         field: 'rule_id',
         target_id: r.rule_id,
-        message: `Rule ID '${r.rule_id}' must be a valid GUID/UUID (e.g., 'd4e81f20-3a9b-4c12-8e71-9b02c4d6e101').`,
+        message: `Rule ID '${r.rule_id}' must be a valid GUID/UUID.`,
       });
     }
     if (localIds.has(r.rule_id) || otherRuleIds.has(r.rule_id)) {
@@ -187,12 +330,13 @@ function runClientLint(col) {
         severity: 'error',
         field: 'rule_id',
         target_id: r.rule_id,
-        message: `Duplicate rule GUID '${r.rule_id}' across detection library.`,
+        message: `Duplicate rule_id '${r.rule_id}' detected across the detection library.`,
       });
     }
     localIds.add(r.rule_id);
   });
 
+  // Schedule syntax & lookback compatibility
   const c = parseCronInterval(col.cron_pattern);
   if (!c.ok) {
     issues.push({
@@ -211,7 +355,7 @@ function runClientLint(col) {
       severity: 'error',
       field: 'start_time',
       target_id: col.collection_id,
-      message: `Invalid start_time '${col.start_time}'. Expected relative offset like '-65m', '-30m', or '-1h'.`,
+      message: `Invalid start_time '${col.start_time}'. Expected relative offset like '-75m', '-1h', or '-7d'.`,
     });
   }
   if (eMin === null) {
@@ -220,7 +364,7 @@ function runClientLint(col) {
       severity: 'error',
       field: 'end_time',
       target_id: col.collection_id,
-      message: `Invalid end_time '${col.end_time}'. Expected 'now' or relative offset like '-5m'.`,
+      message: `Invalid end_time '${col.end_time}'. Expected 'now' or relative offset like '-15m'.`,
     });
   }
   if (sMin !== null && eMin !== null) {
@@ -254,7 +398,94 @@ function runClientLint(col) {
     }
   }
 
+  // Taxonomy validation
+  const catSet = getTaxonomySet('categories');
+  const prioSet = getTaxonomySet('priorities');
+  const techSet = getTaxonomySet('techniques');
+  const rtSet = getTaxonomySet('rule_types');
+  const dsSet = getTaxonomySet('data_sources');
+  const rmSet = getTaxonomySet('result_modes');
+
+  if (catSet.size && !catSet.has(col.category)) {
+    issues.push({
+      rule_code: 'SYNTAX-TAXONOMY',
+      severity: 'error',
+      field: 'category',
+      target_id: col.collection_id,
+      message: `Category '${col.category || '(empty)'}' is not in detections/taxonomies.yaml.`,
+    });
+  }
+  if (prioSet.size && !prioSet.has(col.priority)) {
+    issues.push({
+      rule_code: 'SYNTAX-TAXONOMY',
+      severity: 'error',
+      field: 'priority',
+      target_id: col.collection_id,
+      message: `Priority '${col.priority || '(empty)'}' is not in detections/taxonomies.yaml.`,
+    });
+  }
+  (col.techniques || []).forEach((t) => {
+    if (techSet.size && !techSet.has(t)) {
+      issues.push({
+        rule_code: 'SYNTAX-TAXONOMY',
+        severity: 'error',
+        field: 'techniques',
+        target_id: col.collection_id,
+        message: `Technique '${t}' is not in detections/taxonomies.yaml.`,
+      });
+    }
+  });
+
   (col.rules || []).forEach((r) => {
+    if (rtSet.size && !rtSet.has(r.rule_type)) {
+      issues.push({
+        rule_code: 'SYNTAX-TAXONOMY',
+        severity: 'error',
+        field: 'rule_type',
+        target_id: r.rule_id,
+        message: `Rule type '${r.rule_type}' is not in detections/taxonomies.yaml.`,
+      });
+    }
+    if (dsSet.size && !dsSet.has(r.data_source)) {
+      issues.push({
+        rule_code: 'SYNTAX-TAXONOMY',
+        severity: 'error',
+        field: 'data_source',
+        target_id: r.rule_id,
+        message: `Data source '${r.data_source || '(empty)'}' is not in detections/taxonomies.yaml.`,
+      });
+    }
+    if (rmSet.size && !rmSet.has(r.result_mode)) {
+      issues.push({
+        rule_code: 'SYNTAX-TAXONOMY',
+        severity: 'error',
+        field: 'result_mode',
+        target_id: r.rule_id,
+        message: `Result mode '${r.result_mode}' is not in detections/taxonomies.yaml.`,
+      });
+    }
+    if (r.priority_override && prioSet.size && !prioSet.has(r.priority_override)) {
+      issues.push({
+        rule_code: 'SYNTAX-TAXONOMY',
+        severity: 'error',
+        field: 'priority_override',
+        target_id: r.rule_id,
+        message: `Priority override '${r.priority_override}' is not in detections/taxonomies.yaml.`,
+      });
+    }
+
+    // Plugin rule mirror: META-ANALYST-INSTRUCTIONS
+    if (r.result_mode === 'alert' && !String(col.analyst_instructions || '').trim()) {
+      issues.push({
+        rule_code: 'META-ANALYST-INSTRUCTIONS',
+        severity: 'warning',
+        field: 'analyst_instructions',
+        target_id: r.rule_id,
+        message: `Rule '${r.rule_id}' uses result_mode='alert' but collection 'analyst_instructions' is empty.`,
+      });
+    }
+
+    // Query syntax validation
     const q = String(r.query || '').trim();
     if (!q) {
       issues.push({
@@ -296,19 +527,16 @@ function runClientLint(col) {
           message: "Query ends with a trailing pipe '|'.",
         });
       }
-    }
-
-    state.customLintRules.forEach((cr) => {
-      if (cr.regex.test(q)) {
+      if (r.rule_type === 'XSIAM' && !/^(dataset|preset|config|datamodel)\b/i.test(q)) {
         issues.push({
-          rule_code: cr.code,
-          severity: cr.default_severity,
+          rule_code: 'SYNTAX-BACKEND-QUERY',
+          severity: 'warning',
           field: 'query',
           target_id: r.rule_id,
-          message: cr.description,
+          message: "XSIAM XQL queries typically start with 'dataset =', 'preset =', or 'datamodel'.",
         });
       }
-    });
+    }
   });
 
   const error_count = issues.filter((i) => i.severity === 'error').length;
@@ -317,36 +545,103 @@ function runClientLint(col) {
 }
 
 /* ---------------- YAML SERIALIZER & ZERO-TOKEN GITHUB URL BUILDER ---------------- */
+function yamlScalar(v) {
+  if (v === null || v === undefined) return 'null';
+  if (typeof v === 'boolean' || typeof v === 'number') return String(v);
+  return JSON.stringify(String(v));
+}
+
+function serializeYamlDict(obj, indent = '  ') {
+  const keys = Object.keys(obj || {});
+  if (!keys.length) return [];
+  const lines = [];
+  keys.forEach((k) => {
+    const val = obj[k];
+    if (Array.isArray(val)) {
+      lines.push(`${indent}${k}:`);
+      val.forEach((el) => lines.push(`${indent}  - ${yamlScalar(el)}`));
+    } else if (val && typeof val === 'object') {
+      lines.push(`${indent}${k}:`);
+      serializeYamlDict(val, indent + '  ').forEach((l) => lines.push(l));
+    } else {
+      lines.push(`${indent}${k}: ${yamlScalar(val)}`);
+    }
+  });
+  return lines;
+}
+
 function serializeCollectionYaml(col) {
-  const escYaml = (v) => JSON.stringify(String(v ?? ''));
   const lines = [
-    `collection_id: ${escYaml(col.collection_id)}`,
-    `title: ${escYaml(col.title)}`,
-    `description: ${escYaml(col.description || '')}`,
-    `analyst_instructions: ${escYaml(col.analyst_instructions || '')}`,
-    `cron_pattern: ${escYaml(col.cron_pattern)}`,
-    `start_time: ${escYaml(col.start_time)}`,
-    `end_time: ${escYaml(col.end_time)}`,
-    `category: ${escYaml(col.category)}`,
+    `collection_id: ${yamlScalar(col.collection_id)}`,
+    `title: ${yamlScalar(col.title)}`,
+    `description: ${yamlScalar(col.description || '')}`,
+    `analyst_instructions: ${yamlScalar(col.analyst_instructions || '')}`,
+    `cron_pattern: ${yamlScalar(col.cron_pattern)}`,
+    `start_time: ${yamlScalar(col.start_time)}`,
+    `end_time: ${yamlScalar(col.end_time)}`,
+    `category: ${yamlScalar(col.category)}`,
     `techniques:`,
   ];
-  (col.techniques || []).forEach((t) => lines.push(`  - ${escYaml(t)}`));
-  lines.push(`priority: ${escYaml(col.priority)}`);
+  (col.techniques || []).forEach((t) => lines.push(`  - ${yamlScalar(t)}`));
+  lines.push(`priority: ${yamlScalar(col.priority)}`);
+  const colExtLines = serializeYamlDict(col.extensions, '  ');
+  if (colExtLines.length) {
+    lines.push(`extensions:`);
+    colExtLines.forEach((l) => lines.push(l));
+  }
   lines.push(`rules:`);
   (col.rules || []).forEach((r) => {
-    lines.push(`  - rule_id: ${escYaml(r.rule_id)}`);
-    lines.push(`    suffix: ${escYaml(r.suffix || '')}`);
-    lines.push(`    rule_type: ${escYaml(r.rule_type)}`);
-    lines.push(`    data_source: ${escYaml(r.data_source)}`);
-    lines.push(`    result_mode: ${escYaml(r.result_mode)}`);
-    lines.push(`    priority_override: ${r.priority_override ? escYaml(r.priority_override) : 'null'}`);
+    lines.push(`  - rule_id: ${yamlScalar(r.rule_id)}`);
+    lines.push(`    suffix: ${yamlScalar(r.suffix || '')}`);
+    lines.push(`    rule_type: ${yamlScalar(r.rule_type)}`);
+    lines.push(`    data_source: ${yamlScalar(r.data_source)}`);
+    lines.push(`    result_mode: ${yamlScalar(r.result_mode)}`);
+    lines.push(`    priority_override: ${r.priority_override ? yamlScalar(r.priority_override) : 'null'}`);
     lines.push(`    released: ${Boolean(r.released)}`);
     lines.push(`    has_run_active: ${Boolean(r.has_run_active)}`);
     lines.push(`    query: |`);
     String(r.query || '')
       .split('\n')
       .forEach((ql) => lines.push(`      ${ql}`));
+    const rExtLines = serializeYamlDict(r.extensions, '      ');
+    if (rExtLines.length) {
+      lines.push(`    extensions:`);
+      rExtLines.forEach((l) => lines.push(l));
+    }
   });
+  return lines.join('\n') + '\n';
+}
+
+function serializeTaxonomySectionYaml(section, items) {
+  const lines = [`section: ${yamlScalar(section)}`, `items:`];
+  (items || []).forEach((item) => {
+    const keys = Object.keys(item);
+    if (!keys.length) return;
+    keys.forEach((k, idx) => {
+      const prefix = idx === 0 ? '  - ' : '    ';
+      const val = item[k];
+      if (Array.isArray(val)) {
+        lines.push(`${prefix}${k}: [${val.map((x) => yamlScalar(x)).join(', ')}]`);
+      } else {
+        lines.push(`${prefix}${k}: ${yamlScalar(val ?? '')}`);
+      }
+    });
+  });
+  return lines.join('\n') + '\n';
+}
+
+function serializeGovernanceYaml(gov) {
+  const lines = [
+    `solo_testing_mode:`,
+    `  enabled: ${Boolean(gov.solo_testing_mode?.enabled)}`,
+    `  active_role_for_keepwatch: ${yamlScalar(gov.solo_testing_mode?.active_role_for_keepwatch || 'manager')}`,
+    `  allow_proposer_self_approval: ${Boolean(gov.solo_testing_mode?.allow_proposer_self_approval)}`,
+    `managers:`,
+  ];
+  (gov.managers || []).forEach((u) => lines.push(`  - ${yamlScalar(u)}`));
+  lines.push(`peers:`);
+  (gov.peers || []).forEach((u) => lines.push(`  - ${yamlScalar(u)}`));
+  lines.push(`auto_merge_direct_edits: ${Boolean(gov.auto_merge_direct_edits)}`);
   return lines.join('\n') + '\n';
 }
 
@@ -359,12 +654,17 @@ function computeApprovalGate(orig, col) {
   const reasons = [];
   const gatedIds = [];
 
+  if (orig && orig.collection_id !== col.collection_id) {
+    role = 'manager';
+    reasons.push(`Collection ID cannot be changed from '${orig.collection_id}' to '${col.collection_id}'.`);
+  }
+
   for (const r of col.rules || []) {
     const prev = origMap[r.rule_id];
     if (!prev || !prev.released) {
       role = 'manager';
       gatedIds.push(r.rule_id);
-      reasons.push(`New rule GUID '${r.rule_id}' requires Manager Approval before release.`);
+      reasons.push(`New rule '${r.rule_id}' requires Manager Approval before release.`);
     } else if (r.result_mode === 'alert' && prev.result_mode !== 'alert') {
       if (!role) role = 'peer';
       gatedIds.push(r.rule_id);
@@ -379,12 +679,25 @@ function computeApprovalGate(orig, col) {
       reasons.push(`Setting active rule '${r.rule_id}' from '${prev.result_mode}' to '${r.result_mode}' requires Peer Approval.`);
     }
   }
+
+  // Removing an existing platform rule requires Manager Approval
+  if (orig && orig.collection_id === col.collection_id) {
+    const currentIds = new Set((col.rules || []).map((r) => r.rule_id));
+    (orig.rules || []).forEach((oldRule) => {
+      if (!currentIds.has(oldRule.rule_id)) {
+        role = 'manager';
+        gatedIds.push(oldRule.rule_id);
+        reasons.push(`Removing platform rule '${oldRule.rule_id}' requires Manager Approval.`);
+      }
+    });
+  }
+
   return { role, reasons, gatedIds };
 }
 
 function buildGithubUrlsClient(orig, col) {
   const gate = computeApprovalGate(orig, col);
-  const staged = JSON.parse(JSON.stringify(col));
+  const staged = deepClone(col);
   const origMap = {};
   if (orig) (orig.rules || []).forEach((r) => (origMap[r.rule_id] = r));
   (staged.rules || []).forEach((r) => {
@@ -397,7 +710,7 @@ function buildGithubUrlsClient(orig, col) {
   const label = gate.role === 'manager' ? 'approval:manager' : gate.role === 'peer' ? 'approval:peer' : 'approval:auto-merge';
   const tier =
     gate.role === 'manager'
-      ? 'Manager Approval Required (New Rule Release)'
+      ? 'Manager Approval Required (New or Removed Platform Rule)'
       : gate.role === 'peer'
       ? 'Peer Approval Required (Result-Mode Transition)'
       : 'Direct Auto-Merge (Existing Rule Edit — No Peer Review Needed)';
@@ -409,7 +722,8 @@ function buildGithubUrlsClient(orig, col) {
     : '- Existing rule edit (auto-merge eligible once CI lint passes).';
 
   const issueBody =
-    `### LODE Pre-Validated Detection Change\n` +
+    `<!-- lode-proposal-v1 kind=collection -->\n` +
+    `### LODE Validated Change Proposal\n` +
     `- **Collection ID**: \`${col.collection_id}\`\n` +
     `- **Target File**: \`${targetFile}\`\n` +
     `- **Conditional Approval Gate**: **${tier}** (\`${label}\`)\n` +
@@ -431,11 +745,81 @@ function buildGithubUrlsClient(orig, col) {
     description: `Conditional Gate: ${tier}\n\n${bullets}`,
   });
   const webForkUrl = `https://github.com/${state.githubRepo}/new/main?${forkParams.toString()}`;
+  const urlTooLong = issueUrl.length > MAX_URL_QUERY_CHARS || webForkUrl.length > MAX_URL_QUERY_CHARS;
 
-  return { gate, yamlText, issueUrl, webForkUrl, tier, label };
+  return { gate, yamlText, issueUrl, webForkUrl, tier, label, urlTooLong };
 }
 
-/* ---------------- DATA BOOTSTRAP (API OR STATIC BUNDLE) ---------------- */
+function buildTaxonomyProposalUrlClient(section) {
+  const items = state.taxonomies[section] || [];
+  const yamlBody = serializeTaxonomySectionYaml(section, items);
+  const title = `[LODE] Update Taxonomy Field List: ${section}`;
+  const body =
+    `<!-- lode-proposal-v1 kind=taxonomy_section section=${section} -->\n` +
+    `### LODE Taxonomy Field List Update\n` +
+    `- **Target File**: \`detections/taxonomies.yaml\`\n` +
+    `- **Section**: \`${section}\`\n` +
+    `- **Conditional Approval Tier**: **Manager Approval Required** (\`approval:manager\`)\n\n` +
+    `\`\`\`yaml\n${yamlBody}\`\`\`\n`;
+  const params = new URLSearchParams({
+    labels: 'lode-proposal,lode-taxonomy,approval:manager',
+    title,
+    body,
+  });
+  return `https://github.com/${state.githubRepo}/issues/new?${params.toString()}`;
+}
+
+function buildGovernanceProposalUrlClient() {
+  const yamlBody = serializeGovernanceYaml(state.governance);
+  const title = '[LODE] Update Governance & Reviewer Tiers';
+  const body =
+    `<!-- lode-proposal-v1 kind=governance -->\n` +
+    `### LODE Governance Configuration Update\n` +
+    `- **Target File**: \`detections/governance.yaml\`\n` +
+    `- **Conditional Approval Tier**: **Manager Approval Required** (\`approval:manager\`)\n\n` +
+    `\`\`\`yaml\n${yamlBody}\`\`\`\n`;
+  const params = new URLSearchParams({
+    labels: 'lode-proposal,approval:manager',
+    title,
+    body,
+  });
+  return `https://github.com/${state.githubRepo}/issues/new?${params.toString()}`;
+}
+
+function buildNewPythonLinterUrl() {
+  const template = [
+    '"""Custom multi-property lint rule plugin for LODE."""',
+    '',
+    'from __future__ import annotations',
+    '',
+    'from lode.linting.registry import LintContext, register_lint_rule',
+    'from lode.models import LintIssue, RuleCollection',
+    '',
+    '',
+    '@register_lint_rule(',
+    '    code="CUSTOM-RULE-CHECK",',
+    '    name="Custom Metadata / Query Check",',
+    '    description="Describe what this lint rule checks across collection or rule properties.",',
+    '    details="Explain why this check matters and how authors should remediate violations.",',
+    '    default_severity="warning",',
+    '    scope="collection",',
+    '    checked_fields=["title", "priority", "result_mode"],',
+    ')',
+    'def check_custom_policy(collection: RuleCollection, ctx: LintContext) -> list[LintIssue]:',
+    '    issues: list[LintIssue] = []',
+    '    # Add checks across any collection or rule property here',
+    '    return issues',
+    '',
+  ].join('\n');
+  const params = new URLSearchParams({
+    filename: 'lode/linting/plugins/custom_linter.py',
+    value: template,
+    message: 'Add custom LODE lint rule plugin',
+  });
+  return `https://github.com/${state.githubRepo}/new/main?${params.toString()}`;
+}
+
+/* ---------------- DATA BOOTSTRAP & LIVE GITHUB PR LOADER ---------------- */
 async function apiFetch(path, options = {}) {
   const res = await fetch(path, {
     headers: { 'Content-Type': 'application/json', ...(options.headers || {}) },
@@ -452,52 +836,64 @@ async function apiFetch(path, options = {}) {
   return res.json();
 }
 
-async function tryFetchLiveGithubOpenPrs() {
+async function fetchLiveGithubOpenPrs() {
+  state.prsFetchError = null;
   try {
-    const res = await fetch(`https://api.github.com/repos/${state.githubRepo}/pulls?state=open&per_page=15`, {
-      headers: { Accept: 'application/vnd.github+json' },
-    });
-    if (!res.ok) return;
-    const prs = await res.json();
-    if (Array.isArray(prs) && prs.length > 0) {
-      state.liveGithubPrs = prs.map((pr) => {
-        const labels = (pr.labels || []).map((l) => l.name);
-        const reqRole = labels.includes('approval:manager') ? 'manager' : 'peer';
-        return {
-          proposal_id: `PR #${pr.number}`,
-          collection_id: 'GitHub PR',
-          action_summary: pr.title,
-          required_role: reqRole,
-          trigger_reasons: labels.length ? [`Labels: ${labels.join(', ')}`] : ['Open Pull Request on GitHub'],
-          submitted_by: pr.user?.login || 'github-user',
-          created_at: pr.created_at,
-          github_pr_url: pr.html_url,
-        };
-      });
-      updateBadges();
+    const res = await fetch(
+      `https://api.github.com/repos/${state.githubRepo}/pulls?state=open&per_page=30`,
+      {
+        cache: 'no-store',
+        headers: { Accept: 'application/vnd.github+json' },
+      }
+    );
+    if (!res.ok) {
+      state.prsFetchError = `GitHub API returned HTTP ${res.status}. Open GitHub directly to inspect PRs.`;
+      state.liveGithubPrs = [];
+    } else {
+      const prs = await res.json();
+      state.liveGithubPrs = Array.isArray(prs)
+        ? prs.map((pr) => ({
+            number: pr.number,
+            title: pr.title,
+            user: pr.user?.login || 'github-user',
+            branch: pr.head?.ref || '',
+            labels: (pr.labels || []).map((l) => l.name),
+            created_at: pr.created_at,
+            html_url: pr.html_url,
+            files_url: `${pr.html_url}/files`,
+          }))
+        : [];
     }
-  } catch (_) {
-    // Private repo or offline: silently use seeded/local proposals
+  } catch (err) {
+    state.prsFetchError = `Could not reach GitHub API (${err?.message || 'network error'}).`;
+    state.liveGithubPrs = [];
+  }
+  state.prsLastFetched = new Date();
+  updateBadges();
+  if (!document.getElementById('review-queue-modal').classList.contains('hidden')) {
+    renderReviewQueueModal();
   }
 }
 
 async function bootstrap() {
   if (!state.staticMode) {
     try {
-      const [taxRes, colRes, propRes, lintRulesRes] = await Promise.all([
+      const [taxRes, colRes, lintRulesRes] = await Promise.all([
         apiFetch('/api/taxonomies'),
         apiFetch('/api/collections'),
-        apiFetch('/api/proposals?status=pending'),
         apiFetch('/api/lint/rules'),
       ]);
       state.githubRepo = taxRes.github_repo || 'keepwatch/LODE';
-      state.taxonomies = taxRes.taxonomies;
-      state.columns = taxRes.columns;
-      state.collections = colRes.collections;
-      state.proposals = propRes.proposals;
-      state.builtinLintMeta = lintRulesRes.rules;
+      state.taxonomies = deepClone(taxRes.taxonomies || {});
+      state.originalTaxonomies = deepClone(taxRes.taxonomies || {});
+      if (taxRes.governance) {
+        state.governance = deepClone(taxRes.governance);
+      }
+      state.originalGovernance = deepClone(state.governance);
+      state.columns = taxRes.columns || [];
+      state.collections = colRes.collections || [];
+      state.builtinLintMeta = lintRulesRes.rules || [];
     } catch (_) {
-      // Fallback to ./data/bundle.json if served via GitHub Pages without inline bundle
       const bundleRes = await fetch('./data/bundle.json');
       window.__LODE_STATIC_BUNDLE__ = await bundleRes.json();
       state.staticMode = true;
@@ -507,26 +903,42 @@ async function bootstrap() {
   if (state.staticMode && window.__LODE_STATIC_BUNDLE__) {
     const b = window.__LODE_STATIC_BUNDLE__;
     state.githubRepo = b.github_repo || 'keepwatch/LODE';
-    state.taxonomies = b.taxonomies;
-    state.columns = b.columns;
-    state.collections = JSON.parse(JSON.stringify(b.collections));
-    state.proposals = JSON.parse(JSON.stringify(b.proposals || []));
+    state.taxonomies = deepClone(b.taxonomies || {});
+    state.originalTaxonomies = deepClone(b.taxonomies || {});
+    if (b.governance) {
+      state.governance = deepClone(b.governance);
+    }
+    state.originalGovernance = deepClone(state.governance);
+    state.columns = b.columns || [];
+    state.collections = deepClone(b.collections || []);
     state.builtinLintMeta = b.lint_rules || [];
   }
 
-  state.exportSelectedCols = new Set(state.columns.map((c) => c.key));
+  // Show local API save buttons only when connected to FastAPI backend
+  document.getElementById('btn-save-local').classList.toggle('hidden', state.staticMode);
+  document.getElementById('btn-tax-save-local').classList.toggle('hidden', state.staticMode);
+
+  // Repo links
   document.getElementById('gh-all-pulls-link').href = `https://github.com/${state.githubRepo}/pulls`;
+  document.getElementById('review-queue-repo-label').textContent = state.githubRepo;
+  document.getElementById('link-browse-lint-engine').href = `https://github.com/${state.githubRepo}/tree/main/lode/linting`;
+  document.getElementById('link-new-lint-plugin').href = buildNewPythonLinterUrl();
+
+  state.exportSelectedCols = new Set(state.columns.map((c) => c.key));
 
   populateFilterFieldDropdown();
   populateEditorCollectionSwitcher();
   populatePipelineRuleDropdown();
-  renderLintRulesDirectory();
+  populatePipelineSigmaTargets();
+  renderLinterTab();
+  renderTaxonomiesPanel();
   refreshJoinedRulesView();
   updateBadges();
-  tryFetchLiveGithubOpenPrs();
+  updateDirtyBanner();
+  fetchLiveGithubOpenPrs();
 
   if (state.collections.length > 0 && !state.editingCollection) {
-    loadCollectionIntoEditor(state.collections[0].collection_id);
+    loadCollectionIntoEditor(state.collections[0].collection_id, true);
   }
 }
 
@@ -589,14 +1001,10 @@ function filterJoinedRows(rows) {
   return out;
 }
 
-function activePendingReviews() {
-  return state.liveGithubPrs.length > 0 ? state.liveGithubPrs : state.proposals;
-}
-
 function updateBadges() {
   const allRules = getAllJoinedRules();
   document.getElementById('badge-rules-count').textContent = allRules.length;
-  document.getElementById('badge-pending-reviews').textContent = activePendingReviews().length;
+  document.getElementById('badge-pending-reviews').textContent = state.liveGithubPrs.length;
 }
 
 /* ---------------- TAB NAVIGATION ---------------- */
@@ -605,52 +1013,86 @@ document.querySelectorAll('.nav-tab').forEach((btn) => {
 });
 
 function switchTab(tabName) {
+  state.activeTab = tabName;
   document.querySelectorAll('.nav-tab').forEach((b) => b.classList.toggle('active', b.dataset.tab === tabName));
-  ['library', 'editor', 'pipeline'].forEach((name) => {
+  ['library', 'editor', 'linter', 'taxonomies', 'pipeline'].forEach((name) => {
     document.getElementById(`view-${name}`).classList.toggle('hidden', name !== tabName);
   });
+  if (tabName === 'linter') renderLinterTab();
+  if (tabName === 'taxonomies') renderTaxonomiesPanel();
   if (tabName === 'pipeline') runPipelineSimulation();
+  updateDirtyBanner();
 }
 
-/* ---------------- PENDING GITHUB REVIEW QUEUE MODAL ---------------- */
+/* ---------------- LIVE GITHUB REVIEW QUEUE MODAL ---------------- */
 document.getElementById('btn-open-review-queue').addEventListener('click', () => {
   renderReviewQueueModal();
   document.getElementById('review-queue-modal').classList.remove('hidden');
+  fetchLiveGithubOpenPrs();
 });
+document.getElementById('btn-refresh-reviews').addEventListener('click', fetchLiveGithubOpenPrs);
 document.getElementById('review-queue-close-btn').addEventListener('click', () => {
   document.getElementById('review-queue-modal').classList.add('hidden');
 });
 
 function renderReviewQueueModal() {
-  const items = activePendingReviews();
+  const metaEl = document.getElementById('review-queue-meta');
   const container = document.getElementById('review-queue-list');
-  if (items.length === 0) {
-    container.innerHTML = `<div style="padding:1.5rem; text-align:center; color:var(--text-muted);">No open Pull Requests awaiting Peer or Manager review.</div>`;
+  const fetchedLabel = state.prsLastFetched
+    ? `Last synced ${state.prsLastFetched.toLocaleTimeString()}`
+    : 'Syncing with GitHub...';
+
+  if (state.prsFetchError) {
+    metaEl.textContent = `${state.prsFetchError} (${fetchedLabel})`;
+  } else {
+    metaEl.textContent = `${state.liveGithubPrs.length} open Pull Request(s) on ${state.githubRepo} — ${fetchedLabel}`;
+  }
+
+  if (state.liveGithubPrs.length === 0) {
+    container.innerHTML = `<div class="empty-state">${
+      state.prsFetchError
+        ? escapeHtml(state.prsFetchError)
+        : 'No open Pull Requests awaiting review on GitHub right now.'
+    }</div>`;
     return;
   }
-  container.innerHTML = items
-    .map((p) => {
-      const badge =
-        p.required_role === 'manager'
-          ? `<span class="badge mode-alert">Manager Approval (New Rule Release)</span>`
-          : `<span class="badge mode-correlate">Peer Approval (Mode Gate)</span>`;
-      const targetUrl = p.github_pr_url || `https://github.com/${state.githubRepo}/pulls`;
+
+  container.innerHTML = state.liveGithubPrs
+    .map((pr) => {
+      const labelHtml = pr.labels
+        .map((l) => {
+          const cls = l.includes('manager')
+            ? 'manager'
+            : l.includes('peer')
+            ? 'peer'
+            : l.includes('auto-merge')
+            ? 'auto'
+            : '';
+          return `<span class="label-pill ${cls}">${escapeHtml(l)}</span>`;
+        })
+        .join(' ');
+      const createdDate = pr.created_at ? new Date(pr.created_at).toLocaleString() : '';
       return `
-        <div style="border:1px solid var(--border-subtle); border-radius:var(--radius-sm); padding:0.75rem 0.9rem; display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:0.75rem;">
-          <div style="min-width:0; flex:1 1 320px;">
-            <div style="display:flex; align-items:center; gap:0.5rem; flex-wrap:wrap;">
-              <strong class="mono">${escapeHtml(p.proposal_id)}</strong>
-              ${badge}
-              <span style="font-size:12px; color:var(--text-muted);">by ${escapeHtml(p.submitted_by)}</span>
+        <div class="pr-card">
+          <div style="min-width:0; flex:1 1 340px;">
+            <div style="display:flex; align-items:center; gap:0.45rem; flex-wrap:wrap;">
+              <strong class="mono">PR #${escapeHtml(pr.number)}</strong>
+              ${labelHtml}
+              <span style="font-size:12px; color:var(--text-muted);">by @${escapeHtml(pr.user)}</span>
             </div>
-            <div style="font-weight:600; margin-top:0.2rem;">${escapeHtml(p.action_summary)}</div>
-            <div style="font-size:12px; color:var(--text-secondary); margin-top:0.15rem;">
-              ${(p.trigger_reasons || []).map((r) => escapeHtml(r)).join(' &middot; ')}
+            <div style="font-weight:600; margin-top:0.25rem;">${escapeHtml(pr.title)}</div>
+            <div style="font-size:11.5px; color:var(--text-muted); margin-top:0.15rem;">
+              Branch: <code class="mono">${escapeHtml(pr.branch)}</code>${createdDate ? ` &middot; Opened ${escapeHtml(createdDate)}` : ''}
             </div>
           </div>
-          <a class="btn btn-sm btn-primary" href="${escapeHtml(targetUrl)}" target="_blank" rel="noopener" style="text-decoration:none;">
-            Review Diff on GitHub &#8599;
-          </a>
+          <div style="display:flex; gap:0.4rem; flex-wrap:wrap;">
+            <a class="btn btn-sm" href="${escapeHtml(pr.files_url)}" target="_blank" rel="noopener" style="text-decoration:none;">
+              View Diff &#8599;
+            </a>
+            <a class="btn btn-sm btn-primary" href="${escapeHtml(pr.html_url)}" target="_blank" rel="noopener" style="text-decoration:none;">
+              Review &amp; Approve PR #${escapeHtml(pr.number)} &#8599;
+            </a>
+          </div>
         </div>
       `;
     })
@@ -722,7 +1164,7 @@ function renderLibraryTable(rows) {
         <tr>
           <td>
             <div class="mono" style="font-weight:600; font-size:11.5px;" title="${escapeHtml(r.rule_id)}">${escapeHtml(r.rule_id)}</div>
-            <div class="mono" style="font-size:11.5px; color:var(--text-muted);">${escapeHtml(r.collection_id)}</div>
+            <div class="mono" style="font-size:11px; color:var(--text-muted);" title="Collection ID">${escapeHtml(r.collection_id)}</div>
           </td>
           <td>
             <div style="font-weight:600;">${escapeHtml(r.computed_alert_name)}</div>
@@ -744,7 +1186,7 @@ function renderLibraryTable(rows) {
           <td>
             <div style="display:flex; gap:0.35rem;">
               <button class="btn btn-sm" type="button" data-edit-col="${escapeHtml(r.collection_id)}">Edit</button>
-              <button class="btn btn-sm" type="button" data-dryrun-rule="${escapeHtml(r.rule_id)}">Run</button>
+              <button class="btn btn-sm" type="button" data-dryrun-rule="${escapeHtml(r.rule_id)}">Preview</button>
             </div>
           </td>
         </tr>
@@ -754,7 +1196,13 @@ function renderLibraryTable(rows) {
 
   tbody.querySelectorAll('[data-edit-col]').forEach((btn) => {
     btn.addEventListener('click', () => {
-      loadCollectionIntoEditor(btn.dataset.editCol);
+      const targetId = btn.dataset.editCol;
+      if (state.editingCollection?.collection_id === targetId && !state.isNewCollection) {
+        switchTab('editor');
+        return;
+      }
+      if (!confirmDiscardIfEditorDirty()) return;
+      loadCollectionIntoEditor(targetId, true);
       switchTab('editor');
     });
   });
@@ -794,11 +1242,12 @@ document.getElementById('btn-clear-filters').addEventListener('click', () => {
 });
 
 document.getElementById('btn-new-collection').addEventListener('click', () => {
-  initBlankCollectionInEditor();
+  if (!confirmDiscardIfEditorDirty()) return;
+  initBlankCollectionInEditor(true);
   switchTab('editor');
 });
 
-/* ---------------- TYPE-TO-FILTER APPROVED LIST MODAL ---------------- */
+/* ---------------- TYPE-TO-FILTER PICKER MODAL ---------------- */
 function openApprovedPicker({ title, items, multi = false, currentValue, allowEmptyLabel = null, onSelect }) {
   const selectedSet = new Set(
     multi ? (Array.isArray(currentValue) ? currentValue : []) : currentValue ? [currentValue] : []
@@ -830,7 +1279,7 @@ function renderPickerOptions(filterText) {
     return hay.includes(needle);
   });
 
-  document.getElementById('picker-match-meta').textContent = `Showing ${matched.length} of ${allOptions.length} approved values`;
+  document.getElementById('picker-match-meta').textContent = `Showing ${matched.length} of ${allOptions.length} options`;
   const listEl = document.getElementById('picker-options-list');
   listEl.innerHTML = matched
     .map((it) => {
@@ -891,61 +1340,78 @@ document.getElementById('picker-apply-btn').addEventListener('click', () => {
   closePickerModal();
 });
 
-/* ---------------- VIEW 2: COLLECTION & GUID RULE EDITOR ---------------- */
-function populateEditorCollectionSwitcher() {
+/* ---------------- VIEW 2: COLLECTION & RULE EDITOR ---------------- */
+function populateEditorCollectionSwitcher(includeNewOption = false) {
   const sel = document.getElementById('editor-collection-switcher');
-  sel.innerHTML = state.collections
-    .map((c) => `<option value="${escapeHtml(c.collection_id)}">${escapeHtml(c.collection_id)} — ${escapeHtml(c.title)}</option>`)
-    .join('');
+  const opts = [];
+  if (includeNewOption) {
+    opts.push(`<option value="${NEW_COLLECTION_OPTION}">— New Collection (Unsaved) —</option>`);
+  }
+  state.collections.forEach((c) => {
+    opts.push(
+      `<option value="${escapeHtml(c.collection_id)}">${escapeHtml(c.title)} (${escapeHtml(c.collection_id.slice(0, 8))}…)</option>`
+    );
+  });
+  sel.innerHTML = opts.join('');
 }
 
 document.getElementById('editor-collection-switcher').addEventListener('change', (e) => {
-  loadCollectionIntoEditor(e.target.value);
+  const val = e.target.value;
+  if (val === NEW_COLLECTION_OPTION) return;
+  if (!confirmDiscardIfEditorDirty()) {
+    e.target.value = state.isNewCollection
+      ? NEW_COLLECTION_OPTION
+      : state.editingCollection?.collection_id || '';
+    return;
+  }
+  loadCollectionIntoEditor(val, true);
 });
 
-document.getElementById('btn-editor-fresh').addEventListener('click', initBlankCollectionInEditor);
+document.getElementById('btn-editor-fresh').addEventListener('click', () => {
+  if (!confirmDiscardIfEditorDirty()) return;
+  initBlankCollectionInEditor(true);
+});
 
-function loadCollectionIntoEditor(collectionId) {
+document.getElementById('btn-copy-collection-id').addEventListener('click', () => {
+  if (state.editingCollection?.collection_id) {
+    copyText(state.editingCollection.collection_id, 'Copied Collection ID.');
+  }
+});
+
+function loadCollectionIntoEditor(collectionId, skipConfirm = false) {
+  if (!skipConfirm && !confirmDiscardIfEditorDirty()) return;
   const found = state.collections.find((c) => c.collection_id === collectionId);
   if (!found) return;
-  state.originalEditingCollection = JSON.parse(JSON.stringify(found));
-  state.editingCollection = JSON.parse(JSON.stringify(found));
+  state.isNewCollection = false;
+  state.originalEditingCollection = deepClone(found);
+  state.editingCollection = deepClone(found);
+  populateEditorCollectionSwitcher(false);
   document.getElementById('editor-collection-switcher').value = collectionId;
-  document.getElementById('editor-heading').textContent = `Edit Collection ${found.collection_id}`;
+  document.getElementById('editor-heading').textContent = `Edit Collection: ${found.title}`;
   syncEditorDomFromState();
 }
 
-function initBlankCollectionInEditor() {
-  const nextNum = String(state.collections.length + 1).padStart(3, '0');
+function initBlankCollectionInEditor(skipConfirm = false) {
+  if (!skipConfirm && !confirmDiscardIfEditorDirty()) return;
+  state.isNewCollection = true;
   state.originalEditingCollection = null;
   state.editingCollection = {
-    collection_id: `COL-${nextNum}`,
-    title: 'Suspicious Service Principal Credential Addition',
-    description: 'Detects addition of new client secrets or certificate credentials to privileged enterprise service principals.',
-    analyst_instructions: '1. Verify owner of initiating principal.\n2. Confirm change ticket for app registration.\n3. Revoke key credential if unauthorized.',
-    cron_pattern: '*/15 * * * *',
-    start_time: '-20m',
-    end_time: '-5m',
-    category: 'Persistence (TA0003)',
-    techniques: ['T1098 - Account Manipulation'],
-    priority: 'High',
+    collection_id: generateGuid(),
+    title: '',
+    description: '',
+    analyst_instructions: '',
+    cron_pattern: '0 * * * *',
+    start_time: '-75m',
+    end_time: '-15m',
+    category: '',
+    techniques: [],
+    priority: 'Medium',
     extensions: {},
-    rules: [
-      {
-        rule_id: generateGuid(),
-        suffix: 'App Registration Secret Added [Sentinel]',
-        rule_type: 'Sentinel',
-        data_source: 'Entra ID Sign-In & Audit Logs',
-        result_mode: 'test',
-        priority_override: null,
-        released: false,
-        has_run_active: false,
-        query: 'AuditLogs\n| where OperationName has "Add service principal credentials"\n| project TimeGenerated, InitiatedBy, TargetResources',
-        extensions: {},
-      },
-    ],
+    rules: [],
   };
-  document.getElementById('editor-heading').textContent = `New Collection (${state.editingCollection.collection_id})`;
+  populateEditorCollectionSwitcher(true);
+  document.getElementById('editor-collection-switcher').value = NEW_COLLECTION_OPTION;
+  document.getElementById('editor-heading').textContent = 'New Collection';
   syncEditorDomFromState();
 }
 
@@ -953,12 +1419,12 @@ function syncEditorDomFromState() {
   const col = state.editingCollection;
   if (!col) return;
   document.getElementById('ed-collection-id').value = col.collection_id;
-  document.getElementById('ed-title').value = col.title;
-  document.getElementById('ed-cron').value = col.cron_pattern;
-  document.getElementById('ed-start-time').value = col.start_time;
-  document.getElementById('ed-end-time').value = col.end_time;
-  document.getElementById('ed-description').value = col.description;
-  document.getElementById('ed-instructions').value = col.analyst_instructions;
+  document.getElementById('ed-title').value = col.title || '';
+  document.getElementById('ed-cron').value = col.cron_pattern || '';
+  document.getElementById('ed-start-time').value = col.start_time || '';
+  document.getElementById('ed-end-time').value = col.end_time || '';
+  document.getElementById('ed-description').value = col.description || '';
+  document.getElementById('ed-instructions').value = col.analyst_instructions || '';
 
   document.getElementById('picker-category').innerHTML = `<span>${escapeHtml(col.category || 'Select Category...')}</span><span>&#9662;</span>`;
   document.getElementById('picker-priority').innerHTML = `<span>${escapeHtml(col.priority || 'Select Priority...')}</span><span>&#9662;</span>`;
@@ -967,61 +1433,92 @@ function syncEditorDomFromState() {
 
   renderEditorRuleCards();
   refreshLiveLintAndUrls();
+  updateDirtyBanner();
 }
 
 function renderEditorRuleCards() {
   const container = document.getElementById('editor-rules-container');
-  const rules = state.editingCollection.rules || [];
+  const rules = state.editingCollection?.rules || [];
+  const ruleTypes = state.taxonomies.rule_types || [];
+  const nonSigmaTargets = ruleTypes.filter((rt) => rt.value !== 'Sigma');
+
+  if (rules.length === 0) {
+    container.innerHTML = `<div class="empty-state">No platform rules in this collection yet. Click <strong>Add Rule</strong> to add one.</div>`;
+    return;
+  }
+
   container.innerHTML = rules
-    .map(
-      (rule, idx) => `
-      <div style="border:1px solid var(--border-strong); border-radius:var(--radius-md); padding:0.85rem; background:var(--bg-surface);">
-        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:0.65rem; flex-wrap:wrap; gap:0.4rem;">
-          <div style="display:flex; align-items:center; gap:0.5rem;">
-            <strong class="mono" style="font-size:12px;">${escapeHtml(rule.rule_id || 'NEW-GUID')}</strong>
+    .map((rule, idx) => {
+      const ruleTypeOptions = ruleTypes
+        .map(
+          (rt) =>
+            `<option value="${escapeHtml(rt.value)}" ${rule.rule_type === rt.value ? 'selected' : ''}>${escapeHtml(rt.value)}${rt.language ? ` (${escapeHtml(rt.language)})` : ''}</option>`
+        )
+        .join('');
+      const currentTarget = rule.extensions?.target_backend || (nonSigmaTargets[0]?.value || 'Splunk');
+      const sigmaTargetBlock =
+        rule.rule_type === 'Sigma'
+          ? `
+          <div class="field-group">
+            <label class="field-label">Target SIEM Backend (Sigma)</label>
+            <select class="select" data-rule-sigma-target="${idx}">
+              ${nonSigmaTargets
+                .map(
+                  (t) =>
+                    `<option value="${escapeHtml(t.value)}" ${currentTarget === t.value ? 'selected' : ''}>${escapeHtml(t.value)}</option>`
+                )
+                .join('')}
+            </select>
+          </div>`
+          : '';
+
+      return `
+      <div class="rule-card">
+        <div class="rule-card-header">
+          <div style="display:flex; align-items:center; gap:0.5rem; flex-wrap:wrap;">
+            <strong class="mono" style="font-size:12px;">${escapeHtml(rule.rule_id)}</strong>
             <span class="badge ${rule.released ? 'mode-correlate' : 'mode-test'}">${rule.released ? 'Released' : 'New Rule (Manager Gate)'}</span>
           </div>
           <div style="display:flex; gap:0.35rem;">
-            <button class="btn btn-sm" type="button" data-regen-guid="${idx}">New GUID</button>
-            ${rules.length > 1 ? `<button class="btn btn-sm btn-danger" type="button" data-rm-rule="${idx}">Remove</button>` : ''}
+            <button class="btn btn-sm" type="button" data-copy-rule-id="${idx}">Copy ID</button>
+            <button class="btn btn-sm btn-danger" type="button" data-rm-rule="${idx}">Remove Rule</button>
           </div>
         </div>
 
         <div class="form-grid-2" style="margin-bottom:0.65rem;">
           <div class="field-group">
-            <label class="field-label">Rule ID (UUIDv4 GUID)</label>
-            <input class="input mono" type="text" data-rule-idx="${idx}" data-rule-field="rule_id" value="${escapeHtml(rule.rule_id)}" />
+            <label class="field-label">Rule ID</label>
+            <input class="input mono" type="text" value="${escapeHtml(rule.rule_id)}" readonly />
           </div>
           <div class="field-group">
             <label class="field-label">Alert Name Suffix (appended to Collection Title)</label>
-            <input class="input" type="text" data-rule-idx="${idx}" data-rule-field="suffix" value="${escapeHtml(rule.suffix)}" />
+            <input class="input" type="text" data-rule-idx="${idx}" data-rule-field="suffix" value="${escapeHtml(rule.suffix)}" placeholder="e.g., ProcessAccess [Splunk]" />
           </div>
         </div>
 
         <div class="form-grid-2" style="margin-bottom:0.65rem;">
           <div class="field-group">
-            <span class="field-label">Rule Type (Backend) <em>Approved List</em></span>
-            <button class="picker-trigger" type="button" data-rule-picker="rule_type" data-rule-idx="${idx}">
-              <span>${escapeHtml(rule.rule_type)}</span><span>&#9662;</span>
-            </button>
+            <label class="field-label">Rule Type (Backend)</label>
+            <select class="select" data-rule-type-select="${idx}">${ruleTypeOptions}</select>
           </div>
+          ${sigmaTargetBlock}
           <div class="field-group">
-            <span class="field-label">Data Source <em>Approved List</em></span>
+            <span class="field-label">Data Source</span>
             <button class="picker-trigger" type="button" data-rule-picker="data_source" data-rule-idx="${idx}">
-              <span>${escapeHtml(rule.data_source)}</span><span>&#9662;</span>
+              <span>${escapeHtml(rule.data_source || 'Select Data Source...')}</span><span>&#9662;</span>
             </button>
           </div>
         </div>
 
         <div class="form-grid-2" style="margin-bottom:0.65rem;">
           <div class="field-group">
-            <span class="field-label">Result Mode <em>Approved List</em></span>
+            <span class="field-label">Result Mode</span>
             <button class="picker-trigger" type="button" data-rule-picker="result_mode" data-rule-idx="${idx}">
               <span class="badge mode-${escapeHtml(rule.result_mode)}">${escapeHtml(rule.result_mode)}</span><span>&#9662;</span>
             </button>
           </div>
           <div class="field-group">
-            <span class="field-label">Priority Override <em>Approved List</em></span>
+            <span class="field-label">Priority Override</span>
             <button class="picker-trigger" type="button" data-rule-picker="priority_override" data-rule-idx="${idx}">
               <span>${escapeHtml(rule.priority_override || `Inherit (${state.editingCollection.priority})`)}</span><span>&#9662;</span>
             </button>
@@ -1030,12 +1527,18 @@ function renderEditorRuleCards() {
 
         <div class="field-group">
           <label class="field-label">Detection Query / Sigma YAML</label>
-          <textarea class="textarea mono" rows="5" data-rule-idx="${idx}" data-rule-field="query">${escapeHtml(rule.query)}</textarea>
+          <textarea class="textarea mono" rows="5" data-rule-idx="${idx}" data-rule-field="query" placeholder="Enter backend query or Sigma YAML...">${escapeHtml(rule.query)}</textarea>
         </div>
-      </div>
-    `
-    )
+      </div>`;
+    })
     .join('');
+
+  container.querySelectorAll('[data-copy-rule-id]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const r = state.editingCollection.rules[Number(btn.dataset.copyRuleId)];
+      if (r) copyText(r.rule_id, 'Copied Rule ID.');
+    });
+  });
 
   container.querySelectorAll('[data-rule-field]').forEach((inp) => {
     inp.addEventListener('input', () => {
@@ -1043,24 +1546,45 @@ function renderEditorRuleCards() {
       const field = inp.dataset.ruleField;
       state.editingCollection.rules[idx][field] = inp.value;
       refreshLiveLintAndUrls();
+      updateDirtyBanner();
     });
   });
 
-  container.querySelectorAll('[data-regen-guid]').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      const idx = Number(btn.dataset.regenGuid);
-      state.editingCollection.rules[idx].rule_id = generateGuid();
-      state.editingCollection.rules[idx].released = false;
+  container.querySelectorAll('[data-rule-type-select]').forEach((sel) => {
+    sel.addEventListener('change', () => {
+      const idx = Number(sel.dataset.ruleTypeSelect);
+      const rule = state.editingCollection.rules[idx];
+      rule.rule_type = sel.value;
+      if (rule.rule_type === 'Sigma') {
+        rule.extensions = rule.extensions || {};
+        if (!rule.extensions.target_backend) {
+          rule.extensions.target_backend = (state.taxonomies.rule_types || []).find((rt) => rt.value !== 'Sigma')?.value || 'Splunk';
+        }
+      }
       renderEditorRuleCards();
       refreshLiveLintAndUrls();
+      updateDirtyBanner();
+    });
+  });
+
+  container.querySelectorAll('[data-rule-sigma-target]').forEach((sel) => {
+    sel.addEventListener('change', () => {
+      const idx = Number(sel.dataset.ruleSigmaTarget);
+      const rule = state.editingCollection.rules[idx];
+      rule.extensions = rule.extensions || {};
+      rule.extensions.target_backend = sel.value;
+      refreshLiveLintAndUrls();
+      updateDirtyBanner();
     });
   });
 
   container.querySelectorAll('[data-rm-rule]').forEach((btn) => {
     btn.addEventListener('click', () => {
-      state.editingCollection.rules.splice(Number(btn.dataset.rmRule), 1);
+      const idx = Number(btn.dataset.rmRule);
+      state.editingCollection.rules.splice(idx, 1);
       renderEditorRuleCards();
       refreshLiveLintAndUrls();
+      updateDirtyBanner();
     });
   });
 
@@ -1070,8 +1594,7 @@ function renderEditorRuleCards() {
       const field = btn.dataset.rulePicker;
       const rule = state.editingCollection.rules[idx];
       const mapKey = {
-        rule_type: ['Select Rule Type (Backend Platform)', state.taxonomies.rule_types, null],
-        data_source: ['Select Approved Data Source', state.taxonomies.data_sources, null],
+        data_source: ['Select Data Source', state.taxonomies.data_sources, null],
         result_mode: ['Select Result Mode', state.taxonomies.result_modes, null],
         priority_override: ['Select Priority Override', state.taxonomies.priorities, `Inherit Collection Priority (${state.editingCollection.priority})`],
       }[field];
@@ -1086,16 +1609,16 @@ function renderEditorRuleCards() {
           rule[field] = val;
           renderEditorRuleCards();
           refreshLiveLintAndUrls();
+          updateDirtyBanner();
         },
       });
     });
   });
 }
 
-['ed-collection-id', 'ed-title', 'ed-cron', 'ed-start-time', 'ed-end-time', 'ed-description', 'ed-instructions'].forEach((id) => {
+['ed-title', 'ed-cron', 'ed-start-time', 'ed-end-time', 'ed-description', 'ed-instructions'].forEach((id) => {
   document.getElementById(id).addEventListener('input', () => {
     if (!state.editingCollection) return;
-    state.editingCollection.collection_id = document.getElementById('ed-collection-id').value;
     state.editingCollection.title = document.getElementById('ed-title').value;
     state.editingCollection.cron_pattern = document.getElementById('ed-cron').value;
     state.editingCollection.start_time = document.getElementById('ed-start-time').value;
@@ -1103,34 +1626,13 @@ function renderEditorRuleCards() {
     state.editingCollection.description = document.getElementById('ed-description').value;
     state.editingCollection.analyst_instructions = document.getElementById('ed-instructions').value;
     refreshLiveLintAndUrls();
-  });
-});
-
-document.querySelectorAll('[data-set-cron]').forEach((b) => {
-  b.addEventListener('click', () => {
-    document.getElementById('ed-cron').value = b.dataset.setCron;
-    state.editingCollection.cron_pattern = b.dataset.setCron;
-    refreshLiveLintAndUrls();
-  });
-});
-document.querySelectorAll('[data-set-start]').forEach((b) => {
-  b.addEventListener('click', () => {
-    document.getElementById('ed-start-time').value = b.dataset.setStart;
-    state.editingCollection.start_time = b.dataset.setStart;
-    refreshLiveLintAndUrls();
-  });
-});
-document.querySelectorAll('[data-set-end]').forEach((b) => {
-  b.addEventListener('click', () => {
-    document.getElementById('ed-end-time').value = b.dataset.setEnd;
-    state.editingCollection.end_time = b.dataset.setEnd;
-    refreshLiveLintAndUrls();
+    updateDirtyBanner();
   });
 });
 
 document.getElementById('picker-category').addEventListener('click', () => {
   openApprovedPicker({
-    title: 'Select Approved Category (ATT&CK Tactic)',
+    title: 'Select Category (ATT&CK Tactic)',
     items: state.taxonomies.categories || [],
     currentValue: state.editingCollection.category,
     onSelect: (val) => {
@@ -1154,7 +1656,7 @@ document.getElementById('picker-priority').addEventListener('click', () => {
 
 document.getElementById('picker-techniques').addEventListener('click', () => {
   openApprovedPicker({
-    title: 'Select ATT&CK Techniques (Type to Filter, Multi-Select)',
+    title: 'Select ATT&CK Techniques (Multi-Select)',
     items: state.taxonomies.techniques || [],
     multi: true,
     currentValue: state.editingCollection.techniques,
@@ -1167,24 +1669,27 @@ document.getElementById('picker-techniques').addEventListener('click', () => {
 
 document.getElementById('btn-add-rule-card').addEventListener('click', () => {
   const col = state.editingCollection;
-  const idx = (col.rules?.length || 0) + 1;
+  const firstType = (state.taxonomies.rule_types || [])[0]?.value || 'Splunk';
+  const firstDs = (state.taxonomies.data_sources || [])[0]?.value || '';
   col.rules.push({
     rule_id: generateGuid(),
-    suffix: `Platform Variant ${idx}`,
-    rule_type: 'Splunk',
-    data_source: 'Sysmon Operational (Windows)',
+    suffix: '',
+    rule_type: firstType,
+    data_source: firstDs,
     result_mode: 'test',
     priority_override: null,
     released: false,
     has_run_active: false,
-    query: 'index=win_sysmon EventCode=1 | head 20',
+    query: '',
     extensions: {},
   });
   renderEditorRuleCards();
   refreshLiveLintAndUrls();
+  updateDirtyBanner();
 });
 
 function refreshLiveLintAndUrls() {
+  if (!state.editingCollection) return;
   const report = runClientLint(state.editingCollection);
   renderLiveLintReport(report);
 
@@ -1195,11 +1700,15 @@ function refreshLiveLintAndUrls() {
     gateEl.innerHTML = `<strong>Conditional Policy: Direct Auto-Merge</strong><div style="font-size:12px; margin-top:2px;">Existing rule edit — CI auto-merges without peer review once lint passes.</div>`;
   } else {
     gateEl.className = 'lint-card lint-warn';
-    const badge = built.gate.role === 'manager' ? 'Conditional Policy: Manager Approval Required' : 'Conditional Policy: Peer Approval Required';
+    const badge = built.gate.role === 'manager'
+      ? 'Conditional Policy: Manager Approval Required'
+      : 'Conditional Policy: Peer Approval Required';
     gateEl.innerHTML = `<strong>${badge}</strong><ul style="margin:4px 0 0 16px; padding:0; font-size:12px;">${built.gate.reasons
       .map((r) => `<li>${escapeHtml(r)}</li>`)
       .join('')}</ul>`;
   }
+
+  document.getElementById('url-length-warning').classList.toggle('hidden', !built.urlTooLong);
 
   const issueBtn = document.getElementById('btn-gh-proposal-url');
   const forkBtn = document.getElementById('btn-gh-web-fork-url');
@@ -1225,13 +1734,13 @@ function renderLiveLintReport(report) {
   const listEl = document.getElementById('live-lint-issues');
   if (report.error_count > 0) {
     summaryEl.className = 'lint-card lint-err';
-    summaryEl.innerHTML = `<strong>Pre-CI Blocked: ${report.error_count} Syntax Error(s)</strong> (${report.warning_count} warning(s))`;
+    summaryEl.innerHTML = `<strong>Pre-CI Blocked: ${report.error_count} Error(s)</strong> (${report.warning_count} warning(s))`;
   } else if (report.warning_count > 0) {
     summaryEl.className = 'lint-card lint-warn';
     summaryEl.innerHTML = `<strong>Pre-CI Valid with ${report.warning_count} Warning(s)</strong>`;
   } else {
     summaryEl.className = 'lint-card lint-ok';
-    summaryEl.innerHTML = `<strong>All Pre-CI GUID, Syntax &amp; Window Checks Passed</strong>`;
+    summaryEl.innerHTML = `<strong>All Pre-CI Checks Passed</strong>`;
   }
 
   listEl.innerHTML = (report.issues || [])
@@ -1240,74 +1749,420 @@ function renderLiveLintReport(report) {
       <div class="lint-card ${iss.severity === 'error' ? 'lint-err' : 'lint-warn'}" style="margin:0; padding:0.55rem 0.75rem;">
         <div class="mono" style="font-size:11px; font-weight:700;">[${escapeHtml(iss.severity.toUpperCase())}] ${escapeHtml(iss.rule_code)} &middot; ${escapeHtml(iss.field)}</div>
         <div style="font-size:12px; margin-top:2px;">${escapeHtml(iss.message)}</div>
-      </div>
-    `
+      </div>`
     )
     .join('');
 }
 
 document.getElementById('btn-copy-yaml').addEventListener('click', () => {
   const built = buildGithubUrlsClient(state.originalEditingCollection, state.editingCollection);
-  navigator.clipboard?.writeText(built.yamlText);
-  showToast('Copied validated Collection YAML to clipboard.');
+  copyText(built.yamlText, 'Copied validated Collection YAML to clipboard.');
 });
 
 document.getElementById('btn-save-local').addEventListener('click', async () => {
+  if (state.staticMode) return;
   const report = runClientLint(state.editingCollection);
   if (!report.valid) {
-    showToast(`Fix ${report.error_count} syntax error(s) before applying.`);
+    showToast(`Fix ${report.error_count} error(s) before saving.`);
+    return;
+  }
+  try {
+    const res = await apiFetch('/api/collections', {
+      method: 'POST',
+      body: JSON.stringify({ collection: state.editingCollection }),
+    });
+    await bootstrap();
+    if (res.outcome === 'queued_for_github_review') {
+      showToast(`Saved proposal ${res.proposal.proposal_id} locally (${res.required_role.toUpperCase()} review).`);
+    } else {
+      loadCollectionIntoEditor(res.collection.collection_id, true);
+      showToast(`Saved collection ${res.collection.collection_id} to local API.`);
+    }
+  } catch (err) {
+    showToast(`Save failed: ${err.message}`);
+  }
+});
+
+/* ---------------- VIEW 3: DEDICATED LINTER TAB ---------------- */
+function renderLinterTab() {
+  const dir = document.getElementById('lint-rules-directory');
+  const rules = state.builtinLintMeta || [];
+  dir.innerHTML = `
+    <div class="form-grid-2">
+      ${rules
+        .map((r) => {
+          const fieldPills = (r.checked_fields || [])
+            .map((f) => `<span class="field-pill">${escapeHtml(f)}</span>`)
+            .join(' ');
+          const ghLink = r.github_url
+            ? `<a class="btn-link-accent" href="${escapeHtml(r.github_url)}" target="_blank" rel="noopener">View Implementation on GitHub (${escapeHtml(r.source_file)}#L${escapeHtml(r.start_line)}-L${escapeHtml(r.end_line)}) &#8599;</a>`
+            : '';
+          return `
+            <div class="lint-rule-card">
+              <div style="display:flex; justify-content:space-between; align-items:center; gap:0.5rem; flex-wrap:wrap;">
+                <strong class="mono">${escapeHtml(r.code)}</strong>
+                <div style="display:flex; gap:0.35rem; align-items:center;">
+                  <span class="field-pill">scope: ${escapeHtml(r.scope || 'collection')}</span>
+                  <span class="badge ${r.default_severity === 'error' ? 'mode-alert' : 'mode-test'}">${escapeHtml(r.default_severity)}</span>
+                </div>
+              </div>
+              <div style="font-weight:600; font-size:13.5px;">${escapeHtml(r.name)}</div>
+              <div style="font-size:12.5px; color:var(--text-secondary);">${escapeHtml(r.details || r.description)}</div>
+              ${fieldPills ? `<div style="display:flex; flex-wrap:wrap; gap:0.3rem; align-items:center; margin-top:0.15rem;"><span style="font-size:11px; color:var(--text-muted);">Checks:</span> ${fieldPills}</div>` : ''}
+              ${ghLink ? `<div style="margin-top:0.25rem;">${ghLink}</div>` : ''}
+            </div>
+          `;
+        })
+        .join('')}
+    </div>
+  `;
+
+  // Library-wide lint status
+  let totalErrors = 0;
+  let totalWarnings = 0;
+  const rowsHtml = state.collections
+    .map((col) => {
+      const rep = runClientLint(col);
+      totalErrors += rep.error_count;
+      totalWarnings += rep.warning_count;
+      const statusBadge =
+        rep.error_count > 0
+          ? `<span class="badge mode-alert">Error</span>`
+          : rep.warning_count > 0
+          ? `<span class="badge mode-test">Warning</span>`
+          : `<span class="badge mode-correlate">Pass</span>`;
+      const diags = rep.issues.length
+        ? rep.issues
+            .map(
+              (i) =>
+                `<div style="font-size:11.5px; margin-bottom:2px;"><code class="mono">${escapeHtml(i.rule_code)}</code> (${escapeHtml(i.field)}): ${escapeHtml(i.message)}</div>`
+            )
+            .join('')
+        : `<span style="color:var(--text-muted); font-size:12px;">No issues detected.</span>`;
+      return `
+        <tr>
+          <td>
+            <div style="font-weight:600;">${escapeHtml(col.title)}</div>
+            <div class="mono" style="font-size:11px; color:var(--text-muted);">${escapeHtml(col.collection_id)}</div>
+          </td>
+          <td>${statusBadge}</td>
+          <td class="mono">${rep.error_count}</td>
+          <td class="mono">${rep.warning_count}</td>
+          <td>${diags}</td>
+          <td><button class="btn btn-sm" type="button" data-lint-edit="${escapeHtml(col.collection_id)}">Open in Editor</button></td>
+        </tr>
+      `;
+    })
+    .join('');
+
+  document.getElementById('library-lint-totals').textContent =
+    `${state.collections.length} collection(s) — ${totalErrors} error(s), ${totalWarnings} warning(s)`;
+  const tbody = document.getElementById('library-lint-tbody');
+  tbody.innerHTML = rowsHtml;
+  tbody.querySelectorAll('[data-lint-edit]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      if (!confirmDiscardIfEditorDirty()) return;
+      loadCollectionIntoEditor(btn.dataset.lintEdit, true);
+      switchTab('editor');
+    });
+  });
+}
+
+/* ---------------- VIEW 4: FIELD LISTS & SETTINGS ---------------- */
+const TAX_SECTION_SCHEMA = {
+  categories: {
+    label: 'Categories',
+    fields: [
+      { key: 'value', label: 'Value', placeholder: 'e.g., Reconnaissance (TA0043)' },
+      { key: 'tactic_id', label: 'Tactic ID', placeholder: 'e.g., TA0043' },
+      { key: 'description', label: 'Description', placeholder: 'Short tactic description' },
+    ],
+  },
+  priorities: {
+    label: 'Priorities',
+    fields: [
+      { key: 'value', label: 'Priority Name', placeholder: 'e.g., Urgent' },
+      { key: 'description', label: 'SLA / Description', placeholder: 'e.g., Immediate SOC escalation' },
+    ],
+  },
+  techniques: {
+    label: 'ATT&CK Techniques',
+    searchable: true,
+    fields: [
+      { key: 'value', label: 'Technique ID & Name', placeholder: 'e.g., T1595 - Active Scanning' },
+      { key: 'tactic_ids', label: 'Tactic IDs (comma-sep)', isList: true, placeholder: 'e.g., TA0043' },
+    ],
+  },
+  rule_types: {
+    label: 'Rule Type Backends',
+    fields: [
+      { key: 'value', label: 'Backend Name', placeholder: 'e.g., Chronicle' },
+      { key: 'language', label: 'Query Language', placeholder: 'e.g., YARA-L' },
+      { key: 'description', label: 'Description', placeholder: 'Platform description' },
+    ],
+  },
+  result_modes: {
+    label: 'Result Modes & Definitions',
+    fields: [
+      { key: 'value', label: 'Result Mode', placeholder: 'e.g., hunt' },
+      { key: 'description', label: 'Definition / Description', placeholder: 'What happens when a rule runs in this mode' },
+    ],
+  },
+  data_sources: {
+    label: 'Data Sources',
+    fields: [
+      { key: 'value', label: 'Data Source Name', placeholder: 'e.g., GCP Cloud Audit Logs' },
+      { key: 'category', label: 'Category', placeholder: 'e.g., Cloud' },
+    ],
+  },
+};
+
+document.querySelectorAll('#tax-subtabs [data-tax-section]').forEach((btn) => {
+  btn.addEventListener('click', () => {
+    state.activeTaxSection = btn.dataset.taxSection;
+    document.querySelectorAll('#tax-subtabs .subtab-btn').forEach((b) => b.classList.toggle('active', b === btn));
+    renderTaxonomiesPanel();
+  });
+});
+
+function updateTaxonomyActionLinks() {
+  const sec = state.activeTaxSection;
+  const proposeBtn = document.getElementById('btn-tax-propose-pr');
+  const editGhBtn = document.getElementById('btn-tax-edit-github');
+  if (sec === 'governance') {
+    editGhBtn.href = `https://github.com/${state.githubRepo}/edit/main/detections/governance.yaml`;
+    proposeBtn.href = buildGovernanceProposalUrlClient();
+    proposeBtn.innerHTML = '1-Click GitHub Proposal &rarr; Update Governance PR &#8599;';
+  } else {
+    editGhBtn.href = `https://github.com/${state.githubRepo}/edit/main/detections/taxonomies.yaml`;
+    proposeBtn.href = buildTaxonomyProposalUrlClient(sec);
+    proposeBtn.innerHTML = `1-Click GitHub Proposal &rarr; Update ${escapeHtml(TAX_SECTION_SCHEMA[sec]?.label || sec)} PR &#8599;`;
+  }
+}
+
+function renderTaxonomiesPanel() {
+  const sec = state.activeTaxSection;
+  const body = document.getElementById('tax-panel-body');
+  updateTaxonomyActionLinks();
+
+  if (sec === 'governance') {
+    const gov = state.governance;
+    const solo = gov.solo_testing_mode || {};
+    body.innerHTML = `
+      <div style="display:flex; flex-direction:column; gap:1rem;">
+        <div class="info-banner">
+          Controls which GitHub accounts satisfy <strong>Manager</strong> and <strong>Peer</strong> PR review gates in <code>detections/governance.yaml</code>.
+          Solo-testing mode lets <code>@keepwatch</code> simulate any user level on real Pull Requests.
+        </div>
+        <div class="form-grid-2">
+          <div style="border:1px solid var(--border-subtle); border-radius:var(--radius-md); padding:0.9rem; display:flex; flex-direction:column; gap:0.75rem;">
+            <h3 style="margin:0; font-size:13.5px;">Solo-Testing Mode (Single GitHub Account)</h3>
+            <label style="display:flex; align-items:center; gap:0.5rem; font-size:13px; cursor:pointer;">
+              <input id="gov-solo-enabled" type="checkbox" ${solo.enabled ? 'checked' : ''} />
+              Enable solo-testing mode for <code>@keepwatch</code>
+            </label>
+            <div class="field-group">
+              <label class="field-label" for="gov-solo-role">Active Simulated Role for @keepwatch</label>
+              <select id="gov-solo-role" class="select">
+                <option value="manager" ${solo.active_role_for_keepwatch === 'manager' ? 'selected' : ''}>manager (satisfies Peer &amp; Manager gates)</option>
+                <option value="peer" ${solo.active_role_for_keepwatch === 'peer' ? 'selected' : ''}>peer (satisfies Peer gates; blocked on Manager gates)</option>
+                <option value="contributor" ${solo.active_role_for_keepwatch === 'contributor' ? 'selected' : ''}>contributor (blocked on all gated PR approvals)</option>
+              </select>
+            </div>
+            <label style="display:flex; align-items:center; gap:0.5rem; font-size:13px; cursor:pointer;">
+              <input id="gov-allow-self" type="checkbox" ${solo.allow_proposer_self_approval ? 'checked' : ''} />
+              Allow proposer to self-approve PRs (solo testing)
+            </label>
+            <label style="display:flex; align-items:center; gap:0.5rem; font-size:13px; cursor:pointer;">
+              <input id="gov-auto-merge" type="checkbox" ${gov.auto_merge_direct_edits ? 'checked' : ''} />
+              Auto-merge direct edits (non-gated existing rule updates)
+            </label>
+          </div>
+          <div style="border:1px solid var(--border-subtle); border-radius:var(--radius-md); padding:0.9rem; display:flex; flex-direction:column; gap:0.75rem;">
+            <h3 style="margin:0; font-size:13.5px;">Reviewer Teams (GitHub Usernames)</h3>
+            <div class="field-group">
+              <label class="field-label" for="gov-managers">Managers (one GitHub login per line)</label>
+              <textarea id="gov-managers" class="textarea mono" rows="4">${escapeHtml((gov.managers || []).join('\n'))}</textarea>
+            </div>
+            <div class="field-group">
+              <label class="field-label" for="gov-peers">Peers (one GitHub login per line)</label>
+              <textarea id="gov-peers" class="textarea mono" rows="4">${escapeHtml((gov.peers || []).join('\n'))}</textarea>
+            </div>
+          </div>
+        </div>
+      </div>
+    `;
+
+    const markGovDirty = () => {
+      state.governance = {
+        solo_testing_mode: {
+          enabled: document.getElementById('gov-solo-enabled').checked,
+          active_role_for_keepwatch: document.getElementById('gov-solo-role').value,
+          allow_proposer_self_approval: document.getElementById('gov-allow-self').checked,
+        },
+        managers: document.getElementById('gov-managers').value.split('\n').map((s) => s.trim()).filter(Boolean),
+        peers: document.getElementById('gov-peers').value.split('\n').map((s) => s.trim()).filter(Boolean),
+        auto_merge_direct_edits: document.getElementById('gov-auto-merge').checked,
+      };
+      state.governanceDirty = JSON.stringify(state.governance) !== JSON.stringify(state.originalGovernance);
+      updateTaxonomyActionLinks();
+      updateDirtyBanner();
+    };
+    ['gov-solo-enabled', 'gov-solo-role', 'gov-allow-self', 'gov-auto-merge', 'gov-managers', 'gov-peers'].forEach((id) => {
+      document.getElementById(id).addEventListener('input', markGovDirty);
+      document.getElementById(id).addEventListener('change', markGovDirty);
+    });
     return;
   }
 
-  if (!state.staticMode) {
-    try {
-      const res = await apiFetch('/api/collections', {
-        method: 'POST',
-        body: JSON.stringify({ collection: state.editingCollection }),
-      });
-      await bootstrap();
-      if (res.outcome === 'queued_for_github_review') {
-        showToast(`Added ${res.proposal.proposal_id} to Pending GitHub Review Queue (${res.required_role.toUpperCase()}).`);
-        renderReviewQueueModal();
-        document.getElementById('review-queue-modal').classList.remove('hidden');
-      } else {
-        loadCollectionIntoEditor(res.collection.collection_id);
-        showToast(`Saved ${res.collection.collection_id} directly (no review required).`);
+  const schema = TAX_SECTION_SCHEMA[sec];
+  const items = state.taxonomies[sec] || [];
+  const filterNeedle = (schema.searchable ? state.techSearchFilter : '').trim().toLowerCase();
+
+  const visibleEntries = items
+    .map((item, idx) => ({ item, idx }))
+    .filter(({ item }) => {
+      if (!filterNeedle) return true;
+      return JSON.stringify(item).toLowerCase().includes(filterNeedle);
+    });
+
+  const searchBar = schema.searchable
+    ? `<input id="tax-tech-filter" class="input" type="search" style="max-width:340px;" placeholder="Filter ATT&CK techniques..." value="${escapeHtml(state.techSearchFilter)}" />`
+    : '';
+
+  const headerCells = schema.fields.map((f) => `<th>${escapeHtml(f.label)}</th>`).join('') + `<th style="width:90px;">Action</th>`;
+  const rowCells = visibleEntries
+    .map(({ item, idx }) => {
+      const cells = schema.fields
+        .map((f) => {
+          const val = f.isList ? (item[f.key] || []).join(', ') : (item[f.key] ?? '');
+          return `<td><input class="input" type="text" data-tax-idx="${idx}" data-tax-field="${escapeHtml(f.key)}" data-tax-list="${f.isList ? '1' : '0'}" value="${escapeHtml(val)}" /></td>`;
+        })
+        .join('');
+      return `<tr>${cells}<td><button class="btn btn-sm btn-danger" type="button" data-tax-rm="${idx}">Remove</button></td></tr>`;
+    })
+    .join('');
+
+  const addInputs = schema.fields
+    .map(
+      (f) =>
+        `<div class="field-group" style="flex:1 1 180px;">
+          <label class="field-label">${escapeHtml(f.label)}</label>
+          <input class="input" type="text" data-tax-add-field="${escapeHtml(f.key)}" data-tax-add-list="${f.isList ? '1' : '0'}" placeholder="${escapeHtml(f.placeholder || '')}" />
+        </div>`
+    )
+    .join('');
+
+  body.innerHTML = `
+    <div style="display:flex; flex-direction:column; gap:0.9rem;">
+      <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:0.5rem;">
+        <div style="font-size:13px; color:var(--text-secondary);">
+          <strong>${escapeHtml(schema.label)}</strong> — ${visibleEntries.length} of ${items.length} entries shown.
+        </div>
+        ${searchBar}
+      </div>
+
+      <div style="padding:0.75rem; background:var(--bg-subtle); border-radius:var(--radius-sm); display:flex; flex-wrap:wrap; gap:0.55rem; align-items:flex-end;">
+        ${addInputs}
+        <button id="btn-tax-add-entry" class="btn btn-primary" type="button">+ Add Entry</button>
+      </div>
+
+      <div class="table-scroll">
+        <table class="rules-table">
+          <thead><tr>${headerCells}</tr></thead>
+          <tbody>${rowCells || `<tr><td colspan="${schema.fields.length + 1}" style="text-align:center; padding:1.25rem; color:var(--text-muted);">No matching entries.</td></tr>`}</tbody>
+        </table>
+      </div>
+    </div>
+  `;
+
+  if (schema.searchable) {
+    document.getElementById('tax-tech-filter').addEventListener('input', (e) => {
+      state.techSearchFilter = e.target.value;
+      renderTaxonomiesPanel();
+      const inp = document.getElementById('tax-tech-filter');
+      if (inp) {
+        inp.focus();
+        inp.setSelectionRange(inp.value.length, inp.value.length);
       }
-      return;
-    } catch (_) {}
+    });
   }
 
-  const built = buildGithubUrlsClient(state.originalEditingCollection, state.editingCollection);
-  if (built.gate.role) {
-    const newId = `PR-${Math.floor(104 + Math.random() * 800)}`;
-    state.proposals.unshift({
-      proposal_id: newId,
-      collection_id: state.editingCollection.collection_id,
-      action_summary: `${built.gate.role === 'manager' ? 'New rule release' : 'Mode transition'} in ${state.editingCollection.collection_id}`,
-      required_role: built.gate.role,
-      trigger_reasons: built.gate.reasons,
-      submitted_by: 'demo.user',
-      github_pr_url: built.issueUrl,
+  const markTaxChanged = () => {
+    state.taxonomiesDirty = JSON.stringify(state.taxonomies) !== JSON.stringify(state.originalTaxonomies);
+    updateTaxonomyActionLinks();
+    updateDirtyBanner();
+    populatePipelineSigmaTargets();
+    if (state.editingCollection) {
+      renderEditorRuleCards();
+      refreshLiveLintAndUrls();
+    }
+  };
+
+  body.querySelectorAll('[data-tax-idx]').forEach((inp) => {
+    inp.addEventListener('input', () => {
+      const idx = Number(inp.dataset.taxIdx);
+      const key = inp.dataset.taxField;
+      const isList = inp.dataset.taxList === '1';
+      state.taxonomies[sec][idx][key] = isList
+        ? inp.value.split(',').map((s) => s.trim()).filter(Boolean)
+        : inp.value;
+      markTaxChanged();
     });
-    updateBadges();
-    renderReviewQueueModal();
-    document.getElementById('review-queue-modal').classList.remove('hidden');
-    showToast(`Queued ${newId} (${built.gate.role.toUpperCase()} review) — click Review on GitHub to open.`);
-  } else {
-    const clone = JSON.parse(JSON.stringify(state.editingCollection));
-    (clone.rules || []).forEach((r) => {
-      r.released = true;
-      if (ACTIVE_MODES.has(r.result_mode)) r.has_run_active = true;
+  });
+
+  body.querySelectorAll('[data-tax-rm]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      state.taxonomies[sec].splice(Number(btn.dataset.taxRm), 1);
+      markTaxChanged();
+      renderTaxonomiesPanel();
     });
-    const idx = state.collections.findIndex((c) => c.collection_id === clone.collection_id);
-    if (idx >= 0) state.collections[idx] = clone;
-    else state.collections.push(clone);
-    populateEditorCollectionSwitcher();
-    populatePipelineRuleDropdown();
-    loadCollectionIntoEditor(clone.collection_id);
-    refreshJoinedRulesView();
-    showToast(`Applied ${clone.collection_id} directly (auto-merge path).`);
+  });
+
+  document.getElementById('btn-tax-add-entry').addEventListener('click', () => {
+    const newItem = {};
+    body.querySelectorAll('[data-tax-add-field]').forEach((inp) => {
+      const key = inp.dataset.taxAddField;
+      const isList = inp.dataset.taxAddList === '1';
+      newItem[key] = isList
+        ? inp.value.split(',').map((s) => s.trim()).filter(Boolean)
+        : inp.value.trim();
+    });
+    if (!newItem.value) {
+      showToast('Enter a value before adding.');
+      return;
+    }
+    state.taxonomies[sec] = state.taxonomies[sec] || [];
+    state.taxonomies[sec].push(newItem);
+    markTaxChanged();
+    renderTaxonomiesPanel();
+    showToast(`Added "${newItem.value}" to ${schema.label} (unsaved until proposed to GitHub).`);
+  });
+}
+
+document.getElementById('btn-tax-save-local').addEventListener('click', async () => {
+  if (state.staticMode) return;
+  try {
+    if (state.activeTaxSection === 'governance') {
+      await apiFetch('/api/governance', {
+        method: 'PUT',
+        body: JSON.stringify({ governance: state.governance }),
+      });
+      state.originalGovernance = deepClone(state.governance);
+      state.governanceDirty = false;
+      showToast('Saved governance.yaml to local API.');
+    } else {
+      await apiFetch('/api/taxonomies', {
+        method: 'PUT',
+        body: JSON.stringify({ taxonomies: state.taxonomies }),
+      });
+      state.originalTaxonomies = deepClone(state.taxonomies);
+      state.taxonomiesDirty = false;
+      showToast('Saved taxonomies.yaml to local API.');
+    }
+    updateDirtyBanner();
+  } catch (err) {
+    showToast(`Save failed: ${err.message}`);
   }
 });
 
@@ -1352,8 +2207,7 @@ function renderExportColumnsChecklist() {
       <label style="display:flex; align-items:center; gap:0.4rem; font-size:12px; cursor:pointer;">
         <input type="checkbox" data-exp-col="${escapeHtml(c.key)}" ${state.exportSelectedCols.has(c.key) ? 'checked' : ''} />
         <span>${escapeHtml(c.label)}</span>
-      </label>
-    `
+      </label>`
     )
     .join('');
   grid.querySelectorAll('[data-exp-col]').forEach((cb) => {
@@ -1384,8 +2238,7 @@ document.getElementById('export-cols-core').addEventListener('click', () => {
 });
 
 document.getElementById('btn-copy-export').addEventListener('click', () => {
-  navigator.clipboard?.writeText(buildClientExportText());
-  showToast('Copied flat joined export to clipboard.');
+  copyText(buildClientExportText(), 'Copied flat joined export to clipboard.');
 });
 
 document.getElementById('btn-download-export').addEventListener('click', () => {
@@ -1402,14 +2255,24 @@ document.getElementById('btn-download-export').addEventListener('click', () => {
   showToast(`Downloaded joined export (${state.exportSelectedCols.size} columns).`);
 });
 
-/* ---------------- VIEW 3: EXTENSIBLE LINT ENGINE & OCSF PIPELINE ---------------- */
+/* ---------------- VIEW 5: OCSF PIPELINE DEMO ---------------- */
+function populatePipelineSigmaTargets() {
+  const sel = document.getElementById('pipeline-sigma-target');
+  const prev = sel.value;
+  const targets = (state.taxonomies.rule_types || []).filter((rt) => rt.value !== 'Sigma');
+  sel.innerHTML = `<option value="">Default Target Backend</option>` + targets
+    .map((t) => `<option value="${escapeHtml(t.value)}">Sigma &rarr; ${escapeHtml(t.value)}${t.language ? ` (${escapeHtml(t.language)})` : ''}</option>`)
+    .join('');
+  if (prev) sel.value = prev;
+}
+
 function populatePipelineRuleDropdown() {
   const sel = document.getElementById('pipeline-rule-select');
   const rows = [];
   state.collections.forEach((c) => {
     (c.rules || []).forEach((r) => {
       rows.push(
-        `<option value="${escapeHtml(r.rule_id)}">${escapeHtml(r.rule_id.slice(0, 8))}... (${escapeHtml(r.rule_type)} &middot; ${escapeHtml(r.result_mode)}) — ${escapeHtml(c.title)}</option>`
+        `<option value="${escapeHtml(r.rule_id)}">${escapeHtml(r.rule_id.slice(0, 8))}… (${escapeHtml(r.rule_type)} &middot; ${escapeHtml(r.result_mode)}) — ${escapeHtml(c.title)}</option>`
       );
     });
   });
@@ -1480,7 +2343,7 @@ function simulatePipelineClient(ruleId, targetBackend) {
     compiled_query: compiled,
     job: { detail: `Job completed cleanly (1 raw record, window ${r.start_time} -> ${r.end_time})`, raw_events: [raw] },
     ocsf_findings: ocsf,
-    mode_handler_result: handlers[r.result_mode],
+    mode_handler_result: handlers[r.result_mode] || { handler: 'custom_mode_handler', result_mode: r.result_mode },
   };
 }
 
@@ -1488,8 +2351,11 @@ async function runPipelineSimulation() {
   const ruleId = document.getElementById('pipeline-rule-select').value;
   const targetBackend = document.getElementById('pipeline-sigma-target').value || null;
   const out = document.getElementById('pipeline-output-body');
+  if (!ruleId) {
+    out.innerHTML = `<div class="empty-state">Select a rule to preview execution.</div>`;
+    return;
+  }
   let res = null;
-
   if (!state.staticMode) {
     try {
       res = await apiFetch(`/api/execute/${encodeURIComponent(ruleId)}`, {
@@ -1498,9 +2364,7 @@ async function runPipelineSimulation() {
       });
     } catch (_) {}
   }
-  if (!res) {
-    res = simulatePipelineClient(ruleId, targetBackend);
-  }
+  if (!res) res = simulatePipelineClient(ruleId, targetBackend);
   if (!res) return;
 
   if (res.skipped) {
@@ -1528,52 +2392,4 @@ async function runPipelineSimulation() {
 
 document.getElementById('btn-run-pipeline').addEventListener('click', runPipelineSimulation);
 
-document.getElementById('btn-register-custom-lint').addEventListener('click', () => {
-  const code = document.getElementById('custom-lint-code').value.trim() || 'CUSTOM-SYNTAX';
-  const sev = document.getElementById('custom-lint-sev').value;
-  const pattern = document.getElementById('custom-lint-regex').value.trim();
-  const msg = document.getElementById('custom-lint-msg').value.trim() || 'Custom syntax rule triggered.';
-  if (!pattern) return;
-  let regex;
-  try {
-    regex = new RegExp(pattern, 'i');
-  } catch (_) {
-    showToast('Invalid regular expression.');
-    return;
-  }
-  state.customLintRules.push({
-    code,
-    name: `Custom Query Syntax Check (${pattern})`,
-    default_severity: sev,
-    description: msg,
-    regex,
-  });
-  renderLintRulesDirectory();
-  refreshLiveLintAndUrls();
-  showToast(`Registered custom syntax rule ${code}.`);
-});
-
-function renderLintRulesDirectory() {
-  const el = document.getElementById('lint-rules-directory');
-  const combined = [...state.builtinLintMeta, ...state.customLintRules];
-  el.innerHTML = `
-    <div class="form-grid-2">
-      ${combined
-        .map(
-          (r) => `
-        <div style="border:1px solid var(--border-subtle); border-radius:var(--radius-sm); padding:0.75rem;">
-          <div style="display:flex; justify-content:space-between; align-items:center;">
-            <strong class="mono">${escapeHtml(r.code)}</strong>
-            <span class="badge ${r.default_severity === 'error' ? 'mode-alert' : 'mode-test'}">${escapeHtml(r.default_severity)}</span>
-          </div>
-          <div style="font-weight:600; margin-top:0.25rem;">${escapeHtml(r.name)}</div>
-          <div style="font-size:12px; color:var(--text-secondary); margin-top:0.2rem;">${escapeHtml(r.description)}</div>
-        </div>
-      `
-        )
-        .join('')}
-    </div>
-  `;
-}
-
-bootstrap().then(() => runPipelineSimulation());
+bootstrap();

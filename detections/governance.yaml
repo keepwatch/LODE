@@ -1,0 +1,17 @@
+# LODE Governance, Reviewer Tiers & Solo-Testing Configuration
+solo_testing_mode:
+  enabled: true
+  # Controls which reviewer tier @keepwatch simulates when approving GitHub PRs:
+  # - "manager": satisfies both Peer and Manager approval gates
+  # - "peer": satisfies Peer approval gates, but blocks on Manager gates (proves role separation)
+  # - "contributor": satisfies neither gate (proves unprivileged users cannot approve gated PRs)
+  active_role_for_keepwatch: "manager"
+  allow_proposer_self_approval: true
+
+managers:
+  - "keepwatch"
+
+peers:
+  - "keepwatch"
+
+auto_merge_direct_edits: true

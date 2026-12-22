@@ -7,12 +7,16 @@ or dropping a Python module into a custom plugin directory and calling
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 import importlib.util
+import inspect
 from pathlib import Path
 from typing import Any, Callable
 
 from lode.models import LintIssue, LintReport, RuleCollection
+
+
+REPO_ROOT = Path(__file__).resolve().parent.parent.parent
 
 
 @dataclass
@@ -38,6 +42,11 @@ class LintRuleDefinition:
     scope: str  # "collection" | "rule" | "schedule" | "query"
     check: LintCheckFn
     enabled: bool = True
+    checked_fields: list[str] = field(default_factory=list)
+    details: str = ""
+    source_file: str = ""
+    start_line: int = 1
+    end_line: int = 1
 
 
 class LintRegistry:
@@ -54,8 +63,26 @@ class LintRegistry:
         description: str,
         default_severity: str = "error",
         scope: str = "collection",
+        checked_fields: list[str] | None = None,
+        details: str = "",
     ) -> Callable[[LintCheckFn], LintCheckFn]:
         def decorator(fn: LintCheckFn) -> LintCheckFn:
+            rel_file = ""
+            start_line = 1
+            end_line = 1
+            try:
+                src_file = inspect.getsourcefile(fn)
+                if src_file:
+                    src_path = Path(src_file).resolve()
+                    try:
+                        rel_file = src_path.relative_to(REPO_ROOT).as_posix()
+                    except ValueError:
+                        rel_file = src_path.name
+                src_lines, start_line = inspect.getsourcelines(fn)
+                end_line = start_line + len(src_lines) - 1
+            except (OSError, TypeError):
+                pass
+
             self._rules[code] = LintRuleDefinition(
                 code=code,
                 name=name,
@@ -63,23 +90,42 @@ class LintRegistry:
                 default_severity=default_severity,
                 scope=scope,
                 check=fn,
+                checked_fields=list(checked_fields or []),
+                details=details or description,
+                source_file=rel_file,
+                start_line=start_line,
+                end_line=end_line,
             )
             return fn
 
         return decorator
 
-    def list_rules(self) -> list[dict[str, Any]]:
-        return [
-            {
-                "code": r.code,
-                "name": r.name,
-                "description": r.description,
-                "default_severity": r.default_severity,
-                "scope": r.scope,
-                "enabled": r.enabled,
-            }
-            for r in self._rules.values()
-        ]
+    def list_rules(self, repo_slug: str = "keepwatch/LODE", branch: str = "main") -> list[dict[str, Any]]:
+        out: list[dict[str, Any]] = []
+        for r in self._rules.values():
+            gh_url = ""
+            if r.source_file:
+                gh_url = (
+                    f"https://github.com/{repo_slug}/blob/{branch}/{r.source_file}"
+                    f"#L{r.start_line}-L{r.end_line}"
+                )
+            out.append(
+                {
+                    "code": r.code,
+                    "name": r.name,
+                    "description": r.description,
+                    "details": r.details,
+                    "default_severity": r.default_severity,
+                    "scope": r.scope,
+                    "enabled": r.enabled,
+                    "checked_fields": list(r.checked_fields),
+                    "source_file": r.source_file,
+                    "start_line": r.start_line,
+                    "end_line": r.end_line,
+                    "github_url": gh_url,
+                }
+            )
+        return out
 
     def load_plugin_directory(self, directory: Path | str) -> int:
         """Dynamically load extra lint rule `.py` files from an external directory."""

@@ -25,6 +25,7 @@ class DetectionStore:
         self.collections_dir = self.root_dir / "collections"
         self.proposals_dir = self.root_dir / "proposals"
         self.taxonomies_path = self.root_dir / "taxonomies.yaml"
+        self.governance_path = self.root_dir / "governance.yaml"
         self.collections_dir.mkdir(parents=True, exist_ok=True)
         self.proposals_dir.mkdir(parents=True, exist_ok=True)
 
@@ -41,6 +42,40 @@ class DetectionStore:
         with self.taxonomies_path.open("r", encoding="utf-8") as fh:
             data = yaml.safe_load(fh) or {}
         return data
+
+    def save_taxonomies(self, taxonomies: dict[str, list[dict[str, Any]]]) -> Path:
+        with self.taxonomies_path.open("w", encoding="utf-8") as fh:
+            yaml.safe_dump(taxonomies, fh, sort_keys=False, allow_unicode=True)
+        return self.taxonomies_path
+
+    def load_governance(self) -> dict[str, Any]:
+        default_gov: dict[str, Any] = {
+            "solo_testing_mode": {
+                "enabled": True,
+                "active_role_for_keepwatch": "manager",
+                "allow_proposer_self_approval": True,
+            },
+            "managers": ["keepwatch"],
+            "peers": ["keepwatch"],
+            "auto_merge_direct_edits": True,
+        }
+        if not self.governance_path.exists():
+            return default_gov
+        with self.governance_path.open("r", encoding="utf-8") as fh:
+            data = yaml.safe_load(fh) or {}
+        if not isinstance(data, dict):
+            return default_gov
+        merged = {**default_gov, **data}
+        merged["solo_testing_mode"] = {
+            **default_gov["solo_testing_mode"],
+            **(data.get("solo_testing_mode") or {}),
+        }
+        return merged
+
+    def save_governance(self, governance: dict[str, Any]) -> Path:
+        with self.governance_path.open("w", encoding="utf-8") as fh:
+            yaml.safe_dump(governance, fh, sort_keys=False, allow_unicode=True)
+        return self.governance_path
 
     def approved_values(self) -> dict[str, set[str]]:
         raw = self.load_taxonomies()

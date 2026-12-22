@@ -14,6 +14,8 @@ from pydantic import BaseModel, Field
 from lode.approvals import (
     DEFAULT_GITHUB_REPO,
     build_github_proposal_urls,
+    build_governance_proposal_url,
+    build_taxonomy_proposal_url,
     create_proposal,
     evaluate_collection_change,
     finalize_rule_lifecycle_flags,
@@ -23,7 +25,7 @@ from lode.execution.converters import SIGMA_TARGETS
 from lode.execution.handlers import RESULT_MODE_HANDLERS
 from lode.execution.runner import ExecutionPipelineRunner
 from lode.linting import LintContext, default_registry
-from lode.models import DetectionRule, RuleCollection
+from lode.models import RuleCollection
 from lode.search_export import (
     EXPORTABLE_COLUMNS,
     VALID_COLUMN_KEYS,
@@ -46,6 +48,14 @@ class GithubUrlPreviewRequest(BaseModel):
     repo_slug: str = DEFAULT_GITHUB_REPO
 
 
+class UpdateTaxonomiesRequest(BaseModel):
+    taxonomies: dict[str, list[dict[str, Any]]]
+
+
+class UpdateGovernanceRequest(BaseModel):
+    governance: dict[str, Any]
+
+
 class ExportRequest(BaseModel):
     format: Literal["csv", "json"] = "csv"
     scope: Literal["all", "filtered"] = "filtered"
@@ -59,94 +69,14 @@ class ExecuteRuleRequest(BaseModel):
     target_backend: str | None = None
 
 
-def seed_initial_proposals_if_empty(store: DetectionStore) -> None:
-    """Seed sample pending GitHub PR review queue items using GUID rule_ids."""
-    if store.list_proposals():
-        return
-
-    col3 = store.get_collection("COL-003")
-    if col3 is not None:
-        proposed_col3 = col3.model_copy(deep=True)
-        new_guid = "3b7e91a4-2c58-4d19-9e63-8f14c2a7b303"
-        proposed_col3.rules.append(
-            DetectionRule(
-                rule_id=new_guid,
-                suffix="AWS Cross-Account Admin Role Assume [Sentinel]",
-                rule_type="Sentinel",
-                data_source="AWS CloudTrail",
-                result_mode="test",
-                priority_override="High",
-                released=False,
-                has_run_active=False,
-                query=(
-                    "AWSCloudTrail\n"
-                    "| where EventName in ('AttachRolePolicy', 'PutRolePolicy')\n"
-                    "| where RequestParameters has 'AdministratorAccess'\n"
-                    "| project TimeGenerated, UserIdentityArn, SourceIpAddress, EventName, RequestParameters"
-                ),
-            )
-        )
-        prop1 = create_proposal(
-            existing_collection=col3,
-            proposed_collection=proposed_col3,
-            required_role="manager",
-            reasons=[f"New rule '{new_guid}' requires Manager Approval before initial release."],
-            affected_rule_ids=[new_guid],
-            submitted_by="maya.lin",
-        )
-        prop1.proposal_id = "PR-101"
-        prop1.created_at = "2026-12-22T12:10:00Z"
-        store.save_proposal(prop1)
-
-        promote_col3 = col3.model_copy(deep=True)
-        sigma_guid = "6f4c2b85-0d73-4e91-a5c2-8b90d3f6a302"
-        for r in promote_col3.rules:
-            if r.rule_id == sigma_guid:
-                r.result_mode = "alert"
-                r.priority_override = "High"
-        prop2 = create_proposal(
-            existing_collection=col3,
-            proposed_collection=promote_col3,
-            required_role="peer",
-            reasons=[f"Setting rule '{sigma_guid}' from 'test' to 'alert' mode requires Peer Approval."],
-            affected_rule_ids=[sigma_guid],
-            submitted_by="alex.chen",
-        )
-        prop2.proposal_id = "PR-102"
-        prop2.created_at = "2026-12-22T12:45:00Z"
-        store.save_proposal(prop2)
-
-    col2 = store.get_collection("COL-002")
-    if col2 is not None:
-        disable_col2 = col2.model_copy(deep=True)
-        okta_guid = "c3a67d09-4e82-4b19-8f54-6a12e8c7b202"
-        for r in disable_col2.rules:
-            if r.rule_id == okta_guid:
-                r.result_mode = "disabled"
-        prop3 = create_proposal(
-            existing_collection=col2,
-            proposed_collection=disable_col2,
-            required_role="peer",
-            reasons=[
-                f"Setting previously running rule '{okta_guid}' from 'context' to 'disabled' requires Peer Approval."
-            ],
-            affected_rule_ids=[okta_guid],
-            submitted_by="devon.brooks",
-        )
-        prop3.proposal_id = "PR-103"
-        prop3.created_at = "2026-12-22T13:05:00Z"
-        store.save_proposal(prop3)
-
-
 def create_app(detections_dir: Path | str | None = None) -> FastAPI:
     store = DetectionStore(detections_dir)
-    seed_initial_proposals_if_empty(store)
     runner = ExecutionPipelineRunner()
 
     app = FastAPI(
         title="LODE — Library of Detection Engineering API",
-        version="0.1.0",
-        description="Centralized multi-SIEM detection metadata, extensible pre-CI syntax linting, GitHub PR queue & URL builder, joined search/export, and OCSF execution pipeline.",
+        version="0.2.0",
+        description="Centralized multi-SIEM detection metadata, extensible pre-CI syntax linting, live GitHub PR review queue & URL builder, joined search/export, and OCSF execution pipeline.",
     )
     app.add_middleware(
         CORSMiddleware,
@@ -174,7 +104,7 @@ def create_app(detections_dir: Path | str | None = None) -> FastAPI:
             "collections_count": len(collections),
             "rules_count": len(joined),
             "pending_reviews_count": len(pending),
-            "registered_lint_rules": len(default_registry.list_rules()),
+            "registered_lint_rules": len(default_registry.list_rules(repo_slug=DEFAULT_GITHUB_REPO)),
             "registered_backends": sorted(BACKEND_REGISTRY.keys()),
             "sigma_targets": sorted(SIGMA_TARGETS.keys()),
             "result_mode_handlers": sorted(RESULT_MODE_HANDLERS.keys()),
@@ -184,13 +114,46 @@ def create_app(detections_dir: Path | str | None = None) -> FastAPI:
     def get_taxonomies() -> dict[str, Any]:
         return {
             "taxonomies": store.load_taxonomies(),
+            "governance": store.load_governance(),
             "columns": [{"key": k, "label": label} for k, label in EXPORTABLE_COLUMNS],
             "github_repo": DEFAULT_GITHUB_REPO,
         }
 
+    @app.put("/api/taxonomies")
+    def update_taxonomies(req: UpdateTaxonomiesRequest) -> dict[str, Any]:
+        store.save_taxonomies(req.taxonomies)
+        return {
+            "status": "saved",
+            "taxonomies": store.load_taxonomies(),
+            "proposal_urls": {
+                section: build_taxonomy_proposal_url(section, items, repo_slug=DEFAULT_GITHUB_REPO)
+                for section, items in req.taxonomies.items()
+                if isinstance(items, list)
+            },
+        }
+
+    @app.get("/api/governance")
+    def get_governance() -> dict[str, Any]:
+        gov = store.load_governance()
+        return {
+            "governance": gov,
+            "github_repo": DEFAULT_GITHUB_REPO,
+            "proposal": build_governance_proposal_url(gov, repo_slug=DEFAULT_GITHUB_REPO),
+        }
+
+    @app.put("/api/governance")
+    def update_governance(req: UpdateGovernanceRequest) -> dict[str, Any]:
+        store.save_governance(req.governance)
+        gov = store.load_governance()
+        return {
+            "status": "saved",
+            "governance": gov,
+            "proposal": build_governance_proposal_url(gov, repo_slug=DEFAULT_GITHUB_REPO),
+        }
+
     @app.get("/api/lint/rules")
-    def list_lint_rules() -> dict[str, Any]:
-        return {"rules": default_registry.list_rules()}
+    def list_lint_rules(repo: str = Query(default=DEFAULT_GITHUB_REPO)) -> dict[str, Any]:
+        return {"rules": default_registry.list_rules(repo_slug=repo)}
 
     @app.post("/api/lint")
     def lint_collection_endpoint(collection: RuleCollection) -> dict[str, Any]:

@@ -28,13 +28,13 @@ class DetectionRule(BaseModel):
 class RuleCollection(BaseModel):
     """Collection-level detection metadata shared across one or more platform rules."""
 
-    collection_id: str
+    collection_id: str = Field(default_factory=lambda: str(uuid.uuid4()))
     title: str
     description: str = ""
     analyst_instructions: str = ""
-    cron_pattern: str = "*/15 * * * *"
-    start_time: str = "-20m"
-    end_time: str = "-5m"
+    cron_pattern: str = "0 * * * *"
+    start_time: str = "-75m"
+    end_time: str = "-15m"
     category: str
     techniques: list[str] = Field(default_factory=list)
     priority: str = "Medium"

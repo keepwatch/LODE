@@ -125,20 +125,29 @@ def parse_cron_interval_minutes(cron_expr: str) -> tuple[bool, float | None, str
 @register_lint_rule(
     code="SYNTAX-ID-REQUIRED",
     name="Identifier & Required Metadata Syntax",
-    description="Checks collection_id, title, rule_id identifier syntax and detects duplicate rule IDs.",
+    description="Checks collection_id and rule_id GUID format, required title, empty rule list warning, and duplicate rule IDs.",
+    details=(
+        "Ensures both collection_id and every rule_id are valid UUID/GUID values (generated, non-editable identifiers), "
+        "requires a non-empty collection title, prevents duplicate rule GUIDs across the entire library, "
+        "and warns when a collection has zero platform rules."
+    ),
     default_severity="error",
     scope="collection",
+    checked_fields=["collection_id", "title", "rule_id", "rules"],
 )
 def check_identifiers(collection: RuleCollection, ctx: LintContext) -> list[LintIssue]:
     issues: list[LintIssue] = []
-    if not ID_PATTERN.match(collection.collection_id or ""):
+    if not GUID_PATTERN.match(collection.collection_id or ""):
         issues.append(
             LintIssue(
                 rule_code="SYNTAX-ID-REQUIRED",
                 severity="error",
                 field="collection_id",
                 target_id=collection.collection_id,
-                message="collection_id must be 3-48 alphanumeric/dash/underscore characters (e.g., 'COL-001').",
+                message=(
+                    f"collection_id '{collection.collection_id}' must be a valid GUID/UUID "
+                    "(e.g., '11f4a8e0-7c21-4b93-8d52-6a90e3c1b001')."
+                ),
             )
         )
     if not (collection.title or "").strip():
@@ -149,6 +158,17 @@ def check_identifiers(collection: RuleCollection, ctx: LintContext) -> list[Lint
                 field="title",
                 target_id=collection.collection_id,
                 message="Collection Title is required.",
+            )
+        )
+
+    if len(collection.rules) == 0:
+        issues.append(
+            LintIssue(
+                rule_code="SYNTAX-ID-REQUIRED",
+                severity="warning",
+                field="rules",
+                target_id=collection.collection_id,
+                message="Collection currently has no platform rules.",
             )
         )
 
@@ -190,9 +210,14 @@ def check_identifiers(collection: RuleCollection, ctx: LintContext) -> list[Lint
 @register_lint_rule(
     code="SYNTAX-SCHEDULE",
     name="Cron & Relative Lookback Offset Syntax",
-    description="Validates 5-field cron syntax and relative lookback offsets (e.g., '-65m', '-5m', 'now').",
+    description="Validates 5-field cron syntax and relative lookback offsets (e.g., '-75m', '-15m', 'now').",
+    details=(
+        "Checks that 'cron_pattern' is a valid 5-field crontab expression and that 'start_time' / 'end_time' "
+        "use valid relative lookback offsets (e.g., '-75m', '-15m', '-1h', 'now') with start_time strictly earlier than end_time."
+    ),
     default_severity="error",
     scope="schedule",
+    checked_fields=["cron_pattern", "start_time", "end_time"],
 )
 def check_schedule_syntax(collection: RuleCollection, _ctx: LintContext) -> list[LintIssue]:
     issues: list[LintIssue] = []
@@ -247,8 +272,14 @@ def check_schedule_syntax(collection: RuleCollection, _ctx: LintContext) -> list
     code="SCHED-WINDOW-MISMATCH",
     name="Cron Interval vs. Lookback Window Compatibility",
     description="Warns when the lookback window (end_time - start_time) is shorter than the cron interval (creating blind spots) or excessively overlaps.",
+    details=(
+        "Compares the maximum gap between scheduled cron executions against the span between 'start_time' and 'end_time'. "
+        "Emits a warning if lookback < cron interval (blind spot) or if lookback exceeds 3x the cron interval (duplicate alert risk). "
+        "Default hourly collections use '0 * * * *' with '-75m' to '-15m' to accommodate ingestion delay with zero blind spot."
+    ),
     default_severity="warning",
     scope="schedule",
+    checked_fields=["cron_pattern", "start_time", "end_time"],
 )
 def check_cron_window_compatibility(collection: RuleCollection, _ctx: LintContext) -> list[LintIssue]:
     issues: list[LintIssue] = []
@@ -292,10 +323,16 @@ def check_cron_window_compatibility(collection: RuleCollection, _ctx: LintContex
 
 @register_lint_rule(
     code="SYNTAX-TAXONOMY",
-    name="Approved Field List Validation",
-    description="Ensures Category, Techniques, Priority, Rule Type, Data Source, and Result Mode match approved list values.",
+    name="Field List Validation (taxonomies.yaml)",
+    description="Ensures Category, Techniques, Priority, Rule Type, Data Source, and Result Mode match configured values in detections/taxonomies.yaml.",
+    details=(
+        "Validates collection and rule metadata against detections/taxonomies.yaml, which can be edited directly on GitHub "
+        "or proposed from the Field Lists & Settings tab. This keeps ATT&CK tactics, techniques, priorities, backends, "
+        "data sources, and result modes consistent across the library."
+    ),
     default_severity="error",
     scope="collection",
+    checked_fields=["category", "priority", "techniques", "rule_type", "data_source", "result_mode", "priority_override"],
 )
 def check_approved_taxonomies(collection: RuleCollection, ctx: LintContext) -> list[LintIssue]:
     issues: list[LintIssue] = []
@@ -412,8 +449,14 @@ def _has_balanced_delimiters(text: str) -> tuple[bool, str | None]:
     code="SYNTAX-BACKEND-QUERY",
     name="Backend Query & Sigma Syntax Validator",
     description="Validates Sigma YAML structure (logsource, detection, condition) and SIEM query syntax (SPL, XQL, KQL, ES|QL).",
+    details=(
+        "Inspects each platform rule's 'rule_type' and 'query'. For Sigma rules, verifies valid YAML containing "
+        "'logsource', 'detection', and a 'condition' referencing defined selections. For SPL/XQL/KQL/ES|QL queries, "
+        "verifies balanced quotes/parentheses, rejects trailing pipes, and checks XQL dataset/preset prefixes."
+    ),
     default_severity="error",
     scope="query",
+    checked_fields=["rule_type", "query"],
 )
 def check_backend_query_syntax(collection: RuleCollection, _ctx: LintContext) -> list[LintIssue]:
     issues: list[LintIssue] = []

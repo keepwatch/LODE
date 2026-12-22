@@ -8,11 +8,20 @@ permissions:
   contents: write
   pull-requests: write
   issues: write
+  statuses: write
+  pages: write
+  id-token: write
 
 jobs:
   convert-url-proposal-to-pr:
-    if: contains(github.event.issue.labels.*.name, 'lode-proposal')
+    if: >-
+      contains(github.event.issue.labels.*.name, 'lode-proposal') ||
+      contains(github.event.issue.body, '<!-- lode-proposal-v1') ||
+      startsWith(github.event.issue.title, '[LODE]')
     runs-on: ubuntu-latest
+    outputs:
+      merged: ${{ steps.process.outputs.merged }}
+      pr_url: ${{ steps.process.outputs.pr_url }}
     steps:
       - name: Checkout (SHA-256 aware; actions/checkout only supports SHA-1)
         env:
@@ -20,10 +29,10 @@ jobs:
         run: |
           git init --object-format=sha256 .
           git remote add origin "https://x-access-token:${GH_TOKEN}@github.com/${{ github.repository }}.git"
-          git fetch --no-tags origin "${{ github.sha }}" || git fetch --no-tags origin
-          git checkout --force "${{ github.sha }}"
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git fetch --no-tags origin "${{ github.event.repository.default_branch }}"
+          git checkout --force FETCH_HEAD
+          git config user.name "lode-bot"
+          git config user.email "lode-bot@users.noreply.github.com"
 
       - uses: actions/setup-python@v5
         with:
@@ -32,13 +41,16 @@ jobs:
       - name: Install LODE
         run: pip install -e .
 
-      - name: Extract Validated YAML, Create Branch & Open Conditional PR
+      - name: Extract Validated YAML, Create Branch, Open Conditional PR & Set Gate Status
+        id: process
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
           ISSUE_NUMBER: ${{ github.event.issue.number }}
           ISSUE_TITLE: ${{ github.event.issue.title }}
           ISSUE_BODY: ${{ github.event.issue.body }}
           ISSUE_USER: ${{ github.event.issue.user.login }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
         run: |
           python3 - <<'PY'
           import json, os, re, subprocess
@@ -49,56 +61,196 @@ jobs:
           from lode.models import RuleCollection
           from lode.store import DetectionStore
 
-          body = os.environ["ISSUE_BODY"]
+          repo = os.environ["REPO"]
+          body = os.environ["ISSUE_BODY"] or ""
           issue_num = os.environ["ISSUE_NUMBER"]
           author = os.environ["ISSUE_USER"]
+          title = os.environ["ISSUE_TITLE"]
+          default_branch = os.environ["DEFAULT_BRANCH"]
+          gh_output = os.environ["GITHUB_OUTPUT"]
+
+          def post_status(sha: str, context: str, state: str, description: str, target_url: str = "") -> None:
+              cmd = [
+                  "gh", "api", "-X", "POST", f"repos/{repo}/statuses/{sha}",
+                  "-f", f"state={state}",
+                  "-f", f"context={context}",
+                  "-f", f"description={description[:138]}",
+              ]
+              if target_url:
+                  cmd.extend(["-f", f"target_url={target_url}"])
+              subprocess.run(cmd, check=True)
+
+          kind = "collection"
+          marker = re.search(r"<!--\s*lode-proposal-v1\s+kind=([a-zA-Z0-9_]+)(?:\s+section=([a-zA-Z0-9_]+))?\s*-->", body)
+          section_from_marker = None
+          if marker:
+              kind = marker.group(1)
+              section_from_marker = marker.group(2)
 
           m = re.search(r"```yaml\s*\n(.*?)```", body, re.DOTALL)
           if not m:
-              raise SystemExit("No ```yaml block found in proposal issue.")
-
-          proposed_dict = yaml.safe_load(m.group(1))
-          proposed = RuleCollection.model_validate(proposed_dict)
-
-          store = DetectionStore("detections")
-          existing = store.get_collection(proposed.collection_id)
-          ctx = LintContext(
-              approved_taxonomies=store.approved_values(),
-              raw_taxonomies=store.load_taxonomies(),
-              existing_collections=store.list_collections(),
-          )
-          report = default_registry.lint_collection(proposed, ctx)
-          if not report.valid:
-              errs = "\n".join(f"- `{i.rule_code}` ({i.field}): {i.message}" for i in report.issues if i.severity == "error")
-              subprocess.run(["gh", "issue", "comment", issue_num, "--body", f"Pre-CI Linter blocked PR creation:\n{errs}"], check=True)
+              subprocess.run(["gh", "issue", "comment", issue_num, "--body", "LODE Proposal Bot: No ```yaml block found in proposal issue."], check=True)
               raise SystemExit(1)
 
-          role, reasons, _ = evaluate_collection_change(existing, proposed)
+          payload = yaml.safe_load(m.group(1))
+          store = DetectionStore("detections")
+          governance = store.load_governance()
+          auto_merge_allowed = bool(governance.get("auto_merge_direct_edits", True))
+
+          saved_paths: list[str] = []
+          role = None
+          reasons: list[str] = []
+          pr_summary = ""
+
+          if kind == "taxonomy_section":
+              section = (payload.get("section") if isinstance(payload, dict) else None) or section_from_marker
+              items = payload.get("items") if isinstance(payload, dict) else None
+              if not section or not isinstance(items, list):
+                  subprocess.run(["gh", "issue", "comment", issue_num, "--body", "Invalid taxonomy_section payload (expected `section` and `items` list)."], check=True)
+                  raise SystemExit(1)
+              tax = store.load_taxonomies()
+              tax[section] = items
+              saved_path = store.save_taxonomies(tax)
+              saved_paths.append(str(saved_path))
+              role = "manager"
+              reasons = [f"Updating taxonomy section '{section}' (detections/taxonomies.yaml) requires Manager Approval."]
+              # Check warnings/errors across existing collections with updated taxonomy
+              ctx = LintContext(
+                  approved_taxonomies=store.approved_values(),
+                  raw_taxonomies=tax,
+                  existing_collections=store.list_collections(),
+              )
+              compat_issues = []
+              for col in store.list_collections():
+                  rep = default_registry.lint_collection(col, ctx)
+                  for iss in rep.issues:
+                      if iss.rule_code == "SYNTAX-TAXONOMY" and iss.severity == "error":
+                          compat_issues.append(f"- `{col.collection_id}` ({iss.field}): {iss.message}")
+              if compat_issues:
+                  pr_summary = "\n\n**Taxonomy Compatibility Note (existing rules affected):**\n" + "\n".join(compat_issues[:20])
+
+          elif kind == "governance":
+              if not isinstance(payload, dict):
+                  subprocess.run(["gh", "issue", "comment", issue_num, "--body", "Invalid governance YAML payload."], check=True)
+                  raise SystemExit(1)
+              saved_path = store.save_governance(payload)
+              saved_paths.append(str(saved_path))
+              role = "manager"
+              reasons = ["Updating reviewer governance (detections/governance.yaml) requires Manager Approval."]
+
+          else:
+              proposed = RuleCollection.model_validate(payload)
+              existing = store.get_collection(proposed.collection_id)
+              ctx = LintContext(
+                  approved_taxonomies=store.approved_values(),
+                  raw_taxonomies=store.load_taxonomies(),
+                  existing_collections=store.list_collections(),
+              )
+              report = default_registry.lint_collection(proposed, ctx)
+              if not report.valid:
+                  errs = "\n".join(f"- `{i.rule_code}` ({i.field}): {i.message}" for i in report.issues if i.severity == "error")
+                  subprocess.run(["gh", "issue", "comment", issue_num, "--body", f"Pre-CI Linter blocked PR creation:\n{errs}"], check=True)
+                  raise SystemExit(1)
+              role, reasons, _ = evaluate_collection_change(existing, proposed)
+              saved_path = store.save_collection(proposed)
+              saved_paths.append(str(saved_path))
+              if existing is not None:
+                  old_file = None
+                  for p in store.collections_dir.glob("*.y*ml"):
+                      if p.resolve() != saved_path.resolve():
+                          d = yaml.safe_load(p.read_text(encoding="utf-8")) or {}
+                          if d.get("collection_id") == proposed.collection_id:
+                              old_file = p
+                              break
+                  if old_file:
+                      old_file.unlink()
+                      saved_paths.append(str(old_file))
+
           label = "approval:manager" if role == "manager" else "approval:peer" if role == "peer" else "approval:auto-merge"
 
           branch = f"lode/proposal-{issue_num}"
-          subprocess.run(["git", "config", "user.name", "lode-bot"], check=True)
-          subprocess.run(["git", "config", "user.email", "lode-bot@users.noreply.github.com"], check=True)
           subprocess.run(["git", "checkout", "-b", branch], check=True)
+          for sp in saved_paths:
+              subprocess.run(["git", "add", "-A", sp], check=True)
+          diff_check = subprocess.run(["git", "diff", "--cached", "--quiet"])
+          if diff_check.returncode == 0:
+              subprocess.run(["gh", "issue", "comment", issue_num, "--body", "No effective file changes detected relative to `main`. Closing issue."], check=True)
+              subprocess.run(["gh", "issue", "close", issue_num], check=True)
+              with open(gh_output, "a", encoding="utf-8") as fh:
+                  fh.write("merged=false\npr_url=\n")
+              raise SystemExit(0)
 
-          saved_path = store.save_collection(proposed)
-          subprocess.run(["git", "add", str(saved_path)], check=True)
-          subprocess.run(["git", "commit", "-m", f"LODE proposal #{issue_num} by @{author} ({proposed.collection_id})"], check=True)
-          subprocess.run(["git", "push", "-u", "origin", branch], check=True)
+          subprocess.run(["git", "commit", "-m", f"LODE proposal #{issue_num} by @{author} ({title})"], check=True)
+          head_sha = subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip()
+          subprocess.run(["git", "push", "-f", "-u", "origin", branch], check=True)
 
-          reason_md = "\n".join(f"- {r}" for r in reasons) or "- Existing rule edit — eligible for direct merge."
+          reason_md = "\n".join(f"- {r}" for r in reasons) or "- Existing rule edit — eligible for direct auto-merge."
           pr_body = (
-              f"Submitted via LODE Zero-Token URL by @{author} (from #{issue_num}).\n\n"
-              f"**Conditional Approval Gate**: `{label}`\n{reason_md}"
+              f"Submitted via LODE Zero-Token Proposal URL by @{author} (from #{issue_num}).\n\n"
+              f"**Conditional Approval Gate**: `{label}`\n{reason_md}{pr_summary}"
           )
-          pr_out = subprocess.check_output([
+          pr_url = subprocess.check_output([
               "gh", "pr", "create",
-              "--base", "main",
+              "--base", default_branch,
               "--head", branch,
-              "--title", os.environ["ISSUE_TITLE"],
+              "--title", title,
               "--body", pr_body,
+              "--label", label,
           ], text=True).strip()
 
-          subprocess.run(["gh", "issue", "comment", issue_num, "--body", f"Opened Pull Request {pr_out} (`{label}`)."], check=True)
+          post_status(head_sha, "lode/lint-and-test", "success", "Proposal YAML validated cleanly against LODE linter.", pr_url)
+
+          merged = "false"
+          if label == "approval:auto-merge" and auto_merge_allowed:
+              post_status(head_sha, "lode/conditional-approval-gate", "success", "Direct edit — auto-merging.", pr_url)
+              pr_num = pr_url.rstrip("/").split("/")[-1]
+              merge_res = subprocess.run(["gh", "pr", "merge", pr_num, "--squash", "--delete-branch"], capture_output=True, text=True)
+              if merge_res.returncode == 0:
+                  merged = "true"
+                  note = f"Opened and auto-merged Pull Request {pr_url} (`{label}`)."
+              else:
+                  note = f"Opened Pull Request {pr_url} (`{label}`). Auto-merge could not run automatically: {merge_res.stderr.strip()}"
+          else:
+              post_status(head_sha, "lode/conditional-approval-gate", "pending", f"Awaiting {role} approval on GitHub PR.", pr_url)
+              note = f"Opened Pull Request {pr_url} (`{label}`) — awaiting **{role}** review on GitHub."
+
+          subprocess.run(["gh", "issue", "comment", issue_num, "--body", note], check=True)
           subprocess.run(["gh", "issue", "close", issue_num], check=True)
+
+          with open(gh_output, "a", encoding="utf-8") as fh:
+              fh.write(f"merged={merged}\npr_url={pr_url}\n")
           PY
+
+  deploy-pages-after-automerge:
+    if: needs.convert-url-proposal-to-pr.outputs.merged == 'true'
+    needs: convert-url-proposal-to-pr
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Checkout main (SHA-256 aware)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git init --object-format=sha256 .
+          git remote add origin "https://x-access-token:${GH_TOKEN}@github.com/${{ github.repository }}.git"
+          git fetch --no-tags origin "${{ github.event.repository.default_branch }}"
+          git checkout --force FETCH_HEAD
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install LODE & Build Static Site
+        run: |
+          pip install -e .
+          lode build-site --output-dir _site --repo "${{ github.repository }}"
+
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site/
+
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4

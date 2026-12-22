@@ -1,0 +1,115 @@
+name: LODE PR Conditional Approval Gate & Linter
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, labeled]
+  pull_request_review:
+    types: [submitted, edited, dismissed]
+
+permissions:
+  contents: read
+  pull-requests: write
+  statuses: write
+  issues: write
+
+jobs:
+  evaluate-pr-gate:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout PR Head & Fetch Base (SHA-256 aware)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          git init --object-format=sha256 .
+          git remote add origin "https://x-access-token:${GH_TOKEN}@github.com/${{ github.repository }}.git"
+          git fetch --no-tags origin "$PR_BASE_SHA" "$PR_HEAD_SHA"
+          git checkout --force "$PR_HEAD_SHA"
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install LODE
+        run: pip install -e ".[dev]"
+
+      - name: Run Tests & Linter and Post Status
+        id: lint
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          PR_URL: ${{ github.event.pull_request.html_url }}
+        run: |
+          set -e
+          pytest -v
+          lode lint
+          gh api -X POST "repos/${REPO}/statuses/${PR_HEAD_SHA}" \
+            -f state="success" \
+            -f context="lode/lint-and-test" \
+            -f description="All unit tests and LODE lint checks passed." \
+            -f target_url="${PR_URL}"
+
+      - name: Mark Lint Failure Status
+        if: steps.lint.outcome == 'failure'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          PR_URL: ${{ github.event.pull_request.html_url }}
+        run: |
+          gh api -X POST "repos/${REPO}/statuses/${PR_HEAD_SHA}" \
+            -f state="failure" \
+            -f context="lode/lint-and-test" \
+            -f description="Unit tests or LODE pre-CI linter failed." \
+            -f target_url="${PR_URL}"
+
+      - name: Evaluate Conditional Approval Gate Against governance.yaml
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          PR_NUM: ${{ github.event.pull_request.number }}
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          PR_AUTHOR: ${{ github.event.pull_request.user.login }}
+          PR_URL: ${{ github.event.pull_request.html_url }}
+        run: |
+          gh api "repos/${REPO}/pulls/${PR_NUM}/reviews?per_page=100" > /tmp/pr_reviews.json
+          lode evaluate-pr-gate \
+            --base-sha "$PR_BASE_SHA" \
+            --head-sha "$PR_HEAD_SHA" \
+            --reviews-json /tmp/pr_reviews.json \
+            --proposer-login "$PR_AUTHOR" > /tmp/gate_result.json
+          cat /tmp/gate_result.json
+
+          python3 - <<'PY'
+          import json, os, subprocess
+          res = json.loads(open("/tmp/gate_result.json", encoding="utf-8").read())
+          repo = os.environ["REPO"]
+          sha = os.environ["PR_HEAD_SHA"]
+          pr_num = os.environ["PR_NUM"]
+          pr_url = os.environ["PR_URL"]
+          label = res["approval_label"]
+          state = res["review_state"]
+          desc = res["description"][:138]
+
+          # Ensure conditional approval label matches diff
+          for old_lbl in ("approval:manager", "approval:peer", "approval:auto-merge"):
+              if old_lbl != label:
+                  subprocess.run(["gh", "pr", "edit", pr_num, "--remove-label", old_lbl], capture_output=True)
+          subprocess.run(["gh", "pr", "edit", pr_num, "--add-label", label], capture_output=True)
+
+          subprocess.run([
+              "gh", "api", "-X", "POST", f"repos/{repo}/statuses/{sha}",
+              "-f", f"state={state}",
+              "-f", "context=lode/conditional-approval-gate",
+              "-f", f"description={desc}",
+              "-f", f"target_url={pr_url}",
+          ], check=True)
+          PY
+
+      - name: Enforce Lint Outcome
+        if: steps.lint.outcome == 'failure'
+        run: exit 1

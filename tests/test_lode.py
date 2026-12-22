@@ -1,4 +1,4 @@
-"""End-to-end test suite for LODE GUID linting, conditional approval policy, zero-token GitHub URL builder, joined search/export, static site build, and OCSF pipeline."""
+"""End-to-end test suite for LODE GUID collection/rule linting, conditional approval policy, rule removal gate, GitHub source links, taxonomy/governance APIs, solo-testing review evaluator, and OCSF pipeline."""
 
 from __future__ import annotations
 
@@ -13,12 +13,18 @@ from fastapi.testclient import TestClient
 import pytest
 
 from lode.api import create_app
+from lode.approvals import build_taxonomy_proposal_url, evaluate_pr_reviews
 from lode.cli import cli
 from lode.linting import LintContext, LintRegistry, default_registry
 import lode.linting.builtin_rules as builtin_rules
 from lode.models import DetectionRule, LintIssue, RuleCollection
 from lode.store import DetectionStore
 
+
+COL_1_GUID = "11f4a8e0-7c21-4b93-8d52-6a90e3c1b001"
+COL_2_GUID = "22b7c3d1-9e45-4a18-b630-4f81d2a9c002"
+COL_3_GUID = "33d9e5f2-1a64-4c82-9e71-8b23f4e0d003"
+COL_4_GUID = "44e1f6a3-3b87-4d29-a184-2c56a7b8e004"
 
 SIGMA_MINIDUMP_GUID = "a7c93e14-6b28-4f55-9d13-2e84f1a9c102"
 XQL_LSASS_GUID = "5f2b8d91-1c47-4a83-b6e5-7d39c0e2a103"
@@ -42,8 +48,8 @@ def client(temp_detections_dir: Path) -> TestClient:
     return TestClient(app)
 
 
-def test_rule_id_must_be_valid_guid(temp_detections_dir: Path) -> None:
-    """Non-GUID rule_ids are rejected by SYNTAX-ID-REQUIRED before CI."""
+def test_collection_and_rule_ids_must_be_valid_guids(temp_detections_dir: Path) -> None:
+    """Non-GUID collection_id and rule_id are rejected by SYNTAX-ID-REQUIRED."""
     store = DetectionStore(temp_detections_dir)
     ctx = LintContext(
         approved_taxonomies=store.approved_values(),
@@ -51,8 +57,8 @@ def test_rule_id_must_be_valid_guid(temp_detections_dir: Path) -> None:
         existing_collections=store.list_collections(),
     )
     invalid_col = RuleCollection(
-        collection_id="COL-999",
-        title="Non-GUID Rule Check",
+        collection_id="COL-NOT-A-GUID",
+        title="Non-GUID Collection Check",
         category="Execution (TA0002)",
         priority="High",
         rules=[
@@ -67,24 +73,56 @@ def test_rule_id_must_be_valid_guid(temp_detections_dir: Path) -> None:
     )
     report = default_registry.lint_collection(invalid_col, ctx)
     assert report.valid is False
+    assert any(i.field == "collection_id" and "GUID/UUID" in i.message for i in report.issues)
     assert any(i.field == "rule_id" and "GUID/UUID" in i.message for i in report.issues)
 
 
-def test_cron_and_lookback_mismatch_warning(temp_detections_dir: Path) -> None:
-    """Running every 60 minutes ('0 * * * *') with '-30m' to 'now' emits SCHED-WINDOW-MISMATCH warning."""
-    store = DetectionStore(temp_detections_dir)
-    col4 = store.get_collection("COL-004")
-    assert col4 is not None
+def test_default_schedule_and_window_mismatch_warning(temp_detections_dir: Path) -> None:
+    """Default hourly schedule (0 * * * *, -75m -> -15m) passes cleanly; 60m cron with -30m -> now warns."""
+    default_col = RuleCollection(
+        title="Default Schedule Check",
+        category="Execution (TA0002)",
+        priority="Medium",
+        analyst_instructions="Investigate process tree.",
+        rules=[],
+    )
+    assert default_col.cron_pattern == "0 * * * *"
+    assert default_col.start_time == "-75m"
+    assert default_col.end_time == "-15m"
 
+    store = DetectionStore(temp_detections_dir)
     ctx = LintContext(
         approved_taxonomies=store.approved_values(),
         raw_taxonomies=store.load_taxonomies(),
         existing_collections=store.list_collections(),
     )
+    default_rep = default_registry.lint_collection(default_col, ctx)
+    assert default_rep.valid is True
+    assert "SCHED-WINDOW-MISMATCH" not in [i.rule_code for i in default_rep.issues]
+    assert any(i.field == "rules" and i.severity == "warning" for i in default_rep.issues)
+
+    col4 = store.get_collection(COL_4_GUID)
+    assert col4 is not None
     report = default_registry.lint_collection(col4, ctx)
     assert report.valid is True
     assert report.error_count == 0
     assert "SCHED-WINDOW-MISMATCH" in [i.rule_code for i in report.issues]
+
+
+def test_lint_rules_include_checked_fields_and_github_source_links(client: TestClient) -> None:
+    """GET /api/lint/rules exposes checked_fields, source_file, line range, and github_url."""
+    res = client.get("/api/lint/rules")
+    assert res.status_code == 200
+    rules = res.json()["rules"]
+    codes = {r["code"]: r for r in rules}
+    assert "SYNTAX-ID-REQUIRED" in codes
+    assert "META-ANALYST-INSTRUCTIONS" in codes
+    for code in ("SYNTAX-ID-REQUIRED", "SCHED-WINDOW-MISMATCH", "META-ANALYST-INSTRUCTIONS"):
+        r = codes[code]
+        assert isinstance(r["checked_fields"], list) and len(r["checked_fields"]) >= 1
+        assert r["source_file"].startswith("lode/linting/")
+        assert r["github_url"].startswith("https://github.com/keepwatch/LODE/blob/main/lode/linting/")
+        assert "#L" in r["github_url"]
 
 
 def test_extensible_custom_lint_rule_registration(temp_detections_dir: Path) -> None:
@@ -98,6 +136,7 @@ def test_extensible_custom_lint_rule_registration(temp_detections_dir: Path) -> 
         description="Blocks index=* in Splunk queries.",
         default_severity="error",
         scope="query",
+        checked_fields=["query"],
     )
     def _no_wildcard_index(col: RuleCollection, _ctx: LintContext) -> list[LintIssue]:
         issues: list[LintIssue] = []
@@ -115,7 +154,6 @@ def test_extensible_custom_lint_rule_registration(temp_detections_dir: Path) -> 
         return issues
 
     bad_col = RuleCollection(
-        collection_id="COL-900",
         title="Wildcard Test",
         category="Execution (TA0002)",
         techniques=[],
@@ -141,7 +179,6 @@ def test_extensible_custom_lint_rule_registration(temp_detections_dir: Path) -> 
 
 def test_sigma_syntax_linter_catches_invalid_condition() -> None:
     col = RuleCollection(
-        collection_id="COL-901",
         title="Bad Sigma Condition",
         category="Execution (TA0002)",
         priority="High",
@@ -167,14 +204,14 @@ def test_sigma_syntax_linter_catches_invalid_condition() -> None:
 
 
 def test_joined_search_and_column_subset_export(client: TestClient) -> None:
-    """Search returns flat joined rule+collection records with GUID rule_id and supports column-subset export."""
+    """Search returns flat joined rule+collection records with GUID IDs and supports column-subset export."""
     res = client.get("/api/rules", params={"q": "MiniDump", "rule_type": "Sigma"})
     assert res.status_code == 200
     payload = res.json()
     assert payload["matched_count"] == 1
     row = payload["rules"][0]
     assert row["rule_id"] == SIGMA_MINIDUMP_GUID
-    assert row["collection_id"] == "COL-001"
+    assert row["collection_id"] == COL_1_GUID
     assert row["computed_alert_name"] == "LSASS Memory Credential Dumping - Comsvcs MiniDump CLI [Sigma]"
     assert row["effective_priority"] == "High"
     assert row["collection_priority"] == "Critical"
@@ -199,14 +236,9 @@ def test_joined_search_and_column_subset_export(client: TestClient) -> None:
     ]
 
 
-def test_conditional_approval_and_zero_token_github_urls(client: TestClient) -> None:
-    """Verify conditional approval classification and pre-filled GitHub branch/PR URL generation:
-    1) Modifying existing rule logic/metadata saves directly (`approval:auto-merge`).
-    2) Moving active running rule to 'disabled' or 'test' queues for Peer review (`approval:peer`).
-    3) Promoting existing rule to 'alert' queues for Peer review (`approval:peer`).
-    4) Adding a new rule GUID queues for Manager review (`approval:manager`).
-    """
-    col1 = client.get("/api/collections/COL-001").json()["collection"]
+def test_conditional_approval_rule_removal_and_github_urls(client: TestClient) -> None:
+    """Verify conditional approvals including Manager gate on rule removal."""
+    col1 = client.get(f"/api/collections/{COL_1_GUID}").json()["collection"]
 
     # 1. Modify existing rule query + analyst instructions -> direct save (no peer review required)
     col1["analyst_instructions"] = "Updated instructions without changing mode."
@@ -216,10 +248,21 @@ def test_conditional_approval_and_zero_token_github_urls(client: TestClient) -> 
     direct_body = direct_res.json()
     assert direct_body["outcome"] == "saved_directly"
     assert direct_body["github"]["approval_label"] == "approval:auto-merge"
+    assert "<!-- lode-proposal-v1 kind=collection -->" in direct_body["github"]["issue_markdown"]
     assert "https://github.com/keepwatch/LODE/issues/new?" in direct_body["github"]["issue_to_pr_url"]
-    assert "https://github.com/keepwatch/LODE/new/main?" in direct_body["github"]["web_fork_pr_url"]
 
-    # 2. Moving active running rule ('correlate', has_run_active=True) -> 'disabled' triggers Peer Approval
+    # 2. Removing an existing platform rule -> Manager Approval
+    remove_attempt = json.loads(json.dumps(col1))
+    remove_attempt["rules"] = [r for r in remove_attempt["rules"] if r["rule_id"] != XQL_LSASS_GUID]
+    rm_res = client.post("/api/collections", json={"collection": remove_attempt})
+    assert rm_res.status_code == 200
+    rm_body = rm_res.json()
+    assert rm_body["outcome"] == "queued_for_github_review"
+    assert rm_body["required_role"] == "manager"
+    assert rm_body["github"]["approval_label"] == "approval:manager"
+    assert any("Removing platform rule" in reason for reason in rm_body["reasons"])
+
+    # 3. Moving active running rule -> 'disabled' triggers Peer Approval
     disable_attempt = json.loads(json.dumps(col1))
     for r in disable_attempt["rules"]:
         if r["rule_id"] == XQL_LSASS_GUID:
@@ -231,8 +274,8 @@ def test_conditional_approval_and_zero_token_github_urls(client: TestClient) -> 
     assert peer_body["required_role"] == "peer"
     assert peer_body["github"]["approval_label"] == "approval:peer"
 
-    # 3. Adding a brand-new GUID rule triggers Manager Approval
-    col2 = client.get("/api/collections/COL-002").json()["collection"]
+    # 4. Adding a brand-new GUID rule triggers Manager Approval
+    col2 = client.get(f"/api/collections/{COL_2_GUID}").json()["collection"]
     col2["rules"].append(
         {
             "rule_id": "f9a12b4c-8d73-4e21-9a10-3c4b5d6e7f80",
@@ -254,8 +297,8 @@ def test_conditional_approval_and_zero_token_github_urls(client: TestClient) -> 
     assert mgr_body["required_role"] == "manager"
     assert mgr_body["github"]["approval_label"] == "approval:manager"
 
-    # 4. Promoting existing 'test' rule to 'alert' triggers Peer Approval
-    col3 = client.get("/api/collections/COL-003").json()["collection"]
+    # 5. Promoting existing 'test' rule to 'alert' triggers Peer Approval
+    col3 = client.get(f"/api/collections/{COL_3_GUID}").json()["collection"]
     for r in col3["rules"]:
         if r["rule_id"] == SIGMA_IAM_TEST_GUID:
             r["result_mode"] = "alert"
@@ -265,8 +308,62 @@ def test_conditional_approval_and_zero_token_github_urls(client: TestClient) -> 
     assert alert_res.json()["required_role"] == "peer"
 
 
+def test_taxonomy_and_governance_endpoints_and_proposal_urls(client: TestClient) -> None:
+    """Verify PUT /api/taxonomies, GET/PUT /api/governance, and compact taxonomy proposal URL builder."""
+    tax_res = client.get("/api/taxonomies")
+    assert tax_res.status_code == 200
+    tax = tax_res.json()["taxonomies"]
+    assert "governance" in tax_res.json()
+    tax["result_modes"][0]["description"] = "Updated SOC alert definition."
+    put_res = client.put("/api/taxonomies", json={"taxonomies": tax})
+    assert put_res.status_code == 200
+    assert put_res.json()["taxonomies"]["result_modes"][0]["description"] == "Updated SOC alert definition."
+
+    prop_url = build_taxonomy_proposal_url("result_modes", tax["result_modes"])
+    assert "<!-- lode-proposal-v1 kind=taxonomy_section section=result_modes -->" in prop_url["issue_markdown"]
+    assert "https://github.com/keepwatch/LODE/issues/new?" in prop_url["issue_to_pr_url"]
+
+    gov_res = client.get("/api/governance")
+    assert gov_res.status_code == 200
+    gov = gov_res.json()["governance"]
+    gov["solo_testing_mode"]["active_role_for_keepwatch"] = "peer"
+    gov_put = client.put("/api/governance", json={"governance": gov})
+    assert gov_put.status_code == 200
+    assert gov_put.json()["governance"]["solo_testing_mode"]["active_role_for_keepwatch"] == "peer"
+
+
+def test_evaluate_pr_reviews_solo_testing_roles() -> None:
+    """Solo-testing mode lets @keepwatch simulate manager, peer, and contributor approval gates."""
+    approval = [{"user": {"login": "keepwatch"}, "state": "APPROVED"}]
+
+    gov_mgr = {
+        "solo_testing_mode": {"enabled": True, "active_role_for_keepwatch": "manager", "allow_proposer_self_approval": True},
+        "managers": ["keepwatch"],
+        "peers": ["keepwatch"],
+    }
+    assert evaluate_pr_reviews("manager", approval, "keepwatch", gov_mgr)["state"] == "success"
+    assert evaluate_pr_reviews("peer", approval, "keepwatch", gov_mgr)["state"] == "success"
+
+    gov_peer = {
+        "solo_testing_mode": {"enabled": True, "active_role_for_keepwatch": "peer", "allow_proposer_self_approval": True},
+        "managers": ["keepwatch"],
+        "peers": ["keepwatch"],
+    }
+    assert evaluate_pr_reviews("peer", approval, "keepwatch", gov_peer)["state"] == "success"
+    assert evaluate_pr_reviews("manager", approval, "keepwatch", gov_peer)["state"] == "failure"
+
+    gov_contrib = {
+        "solo_testing_mode": {"enabled": True, "active_role_for_keepwatch": "contributor", "allow_proposer_self_approval": True},
+        "managers": ["keepwatch"],
+        "peers": ["keepwatch"],
+    }
+    assert evaluate_pr_reviews("peer", approval, "keepwatch", gov_contrib)["state"] == "failure"
+    assert evaluate_pr_reviews("manager", approval, "keepwatch", gov_contrib)["state"] == "failure"
+    assert evaluate_pr_reviews(None, [], "keepwatch", gov_contrib)["state"] == "success"
+
+
 def test_build_static_site_cli(temp_detections_dir: Path, tmp_path: Path) -> None:
-    """`lode build-site` compiles a standalone interactive GitHub Pages demo bundle."""
+    """`lode build-site` compiles a standalone interactive GitHub Pages bundle with no fake proposals."""
     out_site = tmp_path / "site_out"
     runner = CliRunner()
     res = runner.invoke(
@@ -283,7 +380,10 @@ def test_build_static_site_cli(temp_detections_dir: Path, tmp_path: Path) -> Non
     )
     assert res.exit_code == 0
     assert (out_site / "index.html").exists()
-    assert (out_site / "data" / "bundle.json").exists()
+    bundle = json.loads((out_site / "data" / "bundle.json").read_text(encoding="utf-8"))
+    assert bundle["proposals"] == []
+    assert "governance" in bundle
+    assert any(r["code"] == "META-ANALYST-INSTRUCTIONS" for r in bundle["lint_rules"])
     html = (out_site / "index.html").read_text(encoding="utf-8")
     assert "window.__LODE_STATIC_BUNDLE__" in html
     assert SIGMA_MINIDUMP_GUID in html

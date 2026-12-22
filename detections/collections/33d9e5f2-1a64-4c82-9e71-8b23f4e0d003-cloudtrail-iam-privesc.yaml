@@ -1,0 +1,57 @@
+collection_id: 33d9e5f2-1a64-4c82-9e71-8b23f4e0d003
+title: AWS IAM Privilege Escalation via Policy Attachment
+description: Monitors AWS CloudTrail management events for IAM policy attachments,
+  inline policy edits, or PassRole combinations capable of escalating principal permissions
+  to AdministratorAccess.
+analyst_instructions: '1. Review userIdentity.arn and sourceIPAddress in the CloudTrail
+  event.
+
+  2. Check whether the change originated from an approved Terraform/CI pipeline role
+  or emergency break-glass workflow.
+
+  3. Inspect subsequent API calls made by the target role/user after policy attachment.
+
+  '
+cron_pattern: '*/30 * * * *'
+start_time: -35m
+end_time: -5m
+category: Privilege Escalation (TA0004)
+techniques:
+- 'T1098.003 - Account Manipulation: Additional Cloud Roles'
+- 'T1078.004 - Valid Accounts: Cloud Accounts'
+priority: High
+extensions:
+  owner_team: Cloud Security Engineering
+rules:
+- rule_id: 1e9d5a37-8c14-4f62-9b48-4c73a1e5d301
+  suffix: Admin Policy Attached [Splunk]
+  rule_type: Splunk
+  data_source: AWS CloudTrail
+  result_mode: alert
+  priority_override: Critical
+  released: true
+  has_run_active: true
+  query: 'index=aws_cloudtrail sourcetype="aws:cloudtrail" eventName IN ("AttachUserPolicy",
+    "AttachRolePolicy", "PutUserPolicy", "PutRolePolicy")
+
+    | where match(''requestParameters.policyArn'', "(?i)AdministratorAccess|PowerUserAccess")
+
+    | table _time, awsRegion, userIdentity.arn, sourceIPAddress, eventName, requestParameters.policyArn,
+    requestParameters.roleName, requestParameters.userName
+
+    '
+- rule_id: 6f4c2b85-0d73-4e91-a5c2-8b90d3f6a302
+  suffix: IAM Inline Wildcard Policy [Sigma]
+  rule_type: Sigma
+  data_source: AWS CloudTrail
+  result_mode: test
+  priority_override: Medium
+  released: true
+  has_run_active: false
+  query: "title: AWS IAM Inline Policy With Wildcard Action\nlogsource:\n  product:\
+    \ aws\n  service: cloudtrail\ndetection:\n  selection:\n    eventSource: 'iam.amazonaws.com'\n\
+    \    eventName:\n      - 'PutUserPolicy'\n      - 'PutRolePolicy'\n      - 'PutGroupPolicy'\n\
+    \    requestParameters.policyDocument|contains: '\"Action\":\"*\"'\n  condition:\
+    \ selection\n"
+  extensions:
+    target_backend: XSIAM

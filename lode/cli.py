@@ -5,13 +5,13 @@ from __future__ import annotations
 import json
 from pathlib import Path
 import shutil
+import subprocess
 import sys
 import click
 import uvicorn
 import yaml
 
-from lode.api import seed_initial_proposals_if_empty
-from lode.approvals import DEFAULT_GITHUB_REPO, evaluate_collection_change
+from lode.approvals import DEFAULT_GITHUB_REPO, evaluate_collection_change, evaluate_pr_reviews
 from lode.execution.runner import ExecutionPipelineRunner
 from lode.linting import LintContext, default_registry
 from lode.models import RuleCollection
@@ -101,6 +101,135 @@ def classify_change_cmd(before_path: str | None, after_path: str) -> None:
     )
 
 
+@cli.command("evaluate-pr-gate")
+@click.option("--base-sha", required=True, help="Base commit SHA for git diff.")
+@click.option("--head-sha", required=True, help="Head commit SHA for git diff.")
+@click.option("--reviews-json", default="", help="Path to JSON file containing GitHub PR reviews array.")
+@click.option("--proposer-login", default="", help="GitHub username of PR author.")
+@click.option("--detections-dir", default=None, help="Path to detections directory.")
+def evaluate_pr_gate_cmd(
+    base_sha: str,
+    head_sha: str,
+    reviews_json: str,
+    proposer_login: str,
+    detections_dir: str | None,
+) -> None:
+    """Classify changed detection/taxonomy/governance files and evaluate GitHub PR reviews."""
+    store = DetectionStore(detections_dir)
+    # Read governance from base commit if available so a PR cannot lower its own review gate
+    governance = store.load_governance()
+    base_gov = subprocess.run(
+        ["git", "show", f"{base_sha}:detections/governance.yaml"],
+        capture_output=True,
+        text=True,
+    )
+    if base_gov.returncode == 0 and base_gov.stdout.strip():
+        loaded_base_gov = yaml.safe_load(base_gov.stdout)
+        if isinstance(loaded_base_gov, dict):
+            default_solo = governance.get("solo_testing_mode") or {}
+            governance = {
+                **governance,
+                **loaded_base_gov,
+                "solo_testing_mode": {
+                    **default_solo,
+                    **(loaded_base_gov.get("solo_testing_mode") or {}),
+                },
+            }
+
+    diff_res = subprocess.run(
+        ["git", "diff", "--name-status", base_sha, head_sha, "--", "detections/"],
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+
+    highest_role: str | None = None
+    reasons: list[str] = []
+
+    def _bump(role: str | None) -> None:
+        nonlocal highest_role
+        if role == "manager":
+            highest_role = "manager"
+        elif role == "peer" and highest_role != "manager":
+            highest_role = "peer"
+
+    for line in diff_res.stdout.splitlines():
+        if not line.strip():
+            continue
+        parts = line.split("\t")
+        status = parts[0]
+        rel_path = parts[-1]
+        old_path = parts[1] if status.startswith("R") and len(parts) >= 3 else rel_path
+
+        if rel_path == "detections/taxonomies.yaml" or old_path == "detections/taxonomies.yaml":
+            _bump("manager")
+            reasons.append("Modifying approved field lists (detections/taxonomies.yaml) requires Manager Approval.")
+            continue
+        if rel_path == "detections/governance.yaml" or old_path == "detections/governance.yaml":
+            _bump("manager")
+            reasons.append("Modifying reviewer governance (detections/governance.yaml) requires Manager Approval.")
+            continue
+        if not (rel_path.startswith("detections/collections/") or old_path.startswith("detections/collections/")):
+            continue
+        if not (rel_path.endswith(".yaml") or rel_path.endswith(".yml") or old_path.endswith(".yaml") or old_path.endswith(".yml")):
+            continue
+
+        if status.startswith("D"):
+            _bump("manager")
+            reasons.append(f"Deleting collection file '{rel_path}' requires Manager Approval.")
+            continue
+
+        before_proc = subprocess.run(
+            ["git", "show", f"{base_sha}:{old_path}"],
+            capture_output=True,
+            text=True,
+        )
+        after_proc = subprocess.run(
+            ["git", "show", f"{head_sha}:{rel_path}"],
+            capture_output=True,
+            text=True,
+        )
+        before_col = None
+        if before_proc.returncode == 0 and before_proc.stdout.strip():
+            raw_b = yaml.safe_load(before_proc.stdout)
+            if raw_b:
+                before_col = RuleCollection.model_validate(raw_b)
+        if after_proc.returncode == 0 and after_proc.stdout.strip():
+            raw_a = yaml.safe_load(after_proc.stdout)
+            if raw_a:
+                after_col = RuleCollection.model_validate(raw_a)
+                r_role, r_reasons, _ = evaluate_collection_change(before_col, after_col)
+                _bump(r_role)
+                reasons.extend(r_reasons)
+
+    reviews: list[dict] = []
+    if reviews_json and Path(reviews_json).exists():
+        loaded = json.loads(Path(reviews_json).read_text(encoding="utf-8"))
+        if isinstance(loaded, list):
+            reviews = loaded
+
+    eval_res = evaluate_pr_reviews(highest_role, reviews, proposer_login, governance)
+    label = (
+        "approval:manager"
+        if highest_role == "manager"
+        else "approval:peer"
+        if highest_role == "peer"
+        else "approval:auto-merge"
+    )
+    output = {
+        "required_role": highest_role,
+        "approval_label": label,
+        "reasons": reasons,
+        "review_state": eval_res["state"],
+        "satisfied": eval_res["satisfied"],
+        "description": eval_res["description"],
+        "approvers": eval_res["approvers"],
+        "auto_merge_direct_edits": bool(governance.get("auto_merge_direct_edits", True)),
+        "solo_testing_mode": governance.get("solo_testing_mode", {}),
+    }
+    click.echo(json.dumps(output, indent=2))
+
+
 @cli.command("build-site")
 @click.option("--detections-dir", default=None, help="Path to detections directory.")
 @click.option("--output-dir", default="docs", help="Output folder for static GitHub Pages interactive demo.")
@@ -108,7 +237,6 @@ def classify_change_cmd(before_path: str | None, after_path: str) -> None:
 def build_site_cmd(detections_dir: str | None, output_dir: str, repo: str) -> None:
     """Build a 100% static interactive LODE web app for GitHub Pages or offline repo browsing."""
     store = DetectionStore(detections_dir)
-    seed_initial_proposals_if_empty(store)
 
     out_path = Path(output_dir)
     out_path.mkdir(parents=True, exist_ok=True)
@@ -118,10 +246,11 @@ def build_site_cmd(detections_dir: str | None, output_dir: str, repo: str) -> No
     bundle = {
         "github_repo": repo,
         "taxonomies": store.load_taxonomies(),
+        "governance": store.load_governance(),
         "columns": [{"key": k, "label": label} for k, label in EXPORTABLE_COLUMNS],
         "collections": [c.model_dump(mode="json") for c in store.list_collections()],
-        "proposals": [p.model_dump(mode="json") for p in store.list_proposals(status="pending")],
-        "lint_rules": default_registry.list_rules(),
+        "proposals": [],
+        "lint_rules": default_registry.list_rules(repo_slug=repo),
     }
 
     bundle_json = json.dumps(bundle, indent=2)
