@@ -29,8 +29,6 @@ rules:
   data_source: AWS CloudTrail
   result_mode: alert
   priority_override: Critical
-  released: true
-  has_run_active: true
   query: 'index=aws_cloudtrail sourcetype="aws:cloudtrail" eventName IN ("AttachUserPolicy",
     "AttachRolePolicy", "PutUserPolicy", "PutRolePolicy")
 
@@ -40,18 +38,21 @@ rules:
     requestParameters.roleName, requestParameters.userName
 
     '
+  released: true
+  has_run_active: true
+  extensions: {}
 - rule_id: 6f4c2b85-0d73-4e91-a5c2-8b90d3f6a302
   suffix: IAM Inline Wildcard Policy [Sigma]
   rule_type: Sigma
   data_source: AWS CloudTrail
-  result_mode: test
+  result_mode: alert
   priority_override: Medium
-  released: true
-  has_run_active: false
   query: "title: AWS IAM Inline Policy With Wildcard Action\nlogsource:\n  product:\
     \ aws\n  service: cloudtrail\ndetection:\n  selection:\n    eventSource: 'iam.amazonaws.com'\n\
     \    eventName:\n      - 'PutUserPolicy'\n      - 'PutRolePolicy'\n      - 'PutGroupPolicy'\n\
     \    requestParameters.policyDocument|contains: '\"Action\":\"*\"'\n  condition:\
     \ selection\n"
+  released: true
+  has_run_active: true
   extensions:
     target_backend: XSIAM
