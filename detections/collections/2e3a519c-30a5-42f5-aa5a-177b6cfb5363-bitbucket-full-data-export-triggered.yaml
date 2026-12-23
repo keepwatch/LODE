@@ -1,0 +1,48 @@
+collection_id: "2e3a519c-30a5-42f5-aa5a-177b6cfb5363"
+title: "Bitbucket Full Data Export Triggered"
+description: "Detects when full data export is attempted."
+analyst_instructions: "n/a"
+cron_pattern: "0 * * * *"
+start_time: "-75m"
+end_time: "-15m"
+category: "Initial Access (TA0001)"
+techniques:
+  - "T1003.003 - OS Credential Dumping: NTDS"
+  - "T1059.003 - Command and Scripting Interpreter: Windows Command Shell"
+priority: "Medium"
+rules:
+  - rule_id: "a47b8abf-1ca7-4c2e-b2a8-40db60d3951d"
+    suffix: ""
+    rule_type: "Sigma"
+    data_source: "Sysmon Operational (Windows)"
+    result_mode: "test"
+    priority_override: null
+    released: true
+    has_run_active: false
+    query: |
+      title: Bitbucket Full Data Export Triggered
+      id: 195e1b9d-bfc2-4ffa-ab4e-35aef69815f8
+      status: test
+      description: Detects when full data export is attempted.
+      references:
+          - https://confluence.atlassian.com/bitbucketserver/audit-log-events-776640423.html
+          - https://confluence.atlassian.com/adminjiraserver0811/importing-and-exporting-data-1019391889.html
+      author: Muhammad Faisal (@faisalusuf)
+      date: 2024-02-25
+      tags:
+          - attack.collection
+          - attack.t1213.003
+      logsource:
+          product: bitbucket
+          service: audit
+          definition: 'Requirements: "Advance" log level is required to receive these audit events.'
+      detection:
+          selection:
+              auditType.category: 'Data pipeline'
+              auditType.action: 'Full data export triggered'
+          condition: selection
+      falsepositives:
+          - Legitimate user activity.
+      level: high
+    extensions:
+      target_backend: "Elastic"
